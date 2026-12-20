@@ -1,0 +1,26 @@
+# Android Studio / IntelliJ IDEA
+*.iml
+/.idea/
+
+# Gradle and build output
+.gradle/
+/build/
+**/build/
+
+# Local machine configuration
+/local.properties
+local.properties
+
+# Kotlin compiler and IDE caches
+/.kotlin/
+
+# Native build output
+.externalNativeBuild/
+.cxx/
+
+# Captured artifacts
+/captures/
+
+# Operating system files
+.DS_Store
+Thumbs.db
