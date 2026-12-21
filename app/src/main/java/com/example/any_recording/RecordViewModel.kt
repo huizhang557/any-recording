@@ -21,10 +21,8 @@ sealed interface RecordOperationState {
     data class Error(val messageResId: Int) : RecordOperationState
 }
 
-class RecordViewModel(
-    app: Application,
-    private val repository: RecordRepository = RecordRepository(RecordDatabase.get(app).recordDao())
-) : AndroidViewModel(app) {
+class RecordViewModel(app: Application) : AndroidViewModel(app) {
+    private val repository = RecordRepository(RecordDatabase.get(app).recordDao())
     private val filter = MutableStateFlow(RecordFilter())
     val currentFilter: StateFlow<RecordFilter> = filter.asStateFlow()
     val records: StateFlow<List<Record>> = combine(repository.records, filter) { records, currentFilter ->
