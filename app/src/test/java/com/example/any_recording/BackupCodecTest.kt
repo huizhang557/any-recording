@@ -15,8 +15,10 @@ import java.io.ByteArrayOutputStream
 class BackupCodecTest {
     private val snapshot = BackupSnapshot(
         folders = listOf(BackupFolder("folder-1", "工作", 0, false)),
-        records = listOf(BackupRecord("record-1", "folder-1", "note", "标题", "账号", "secret", "内容", null, false, 100L, false, null, false, 0, false, "content://image/1", false, false, "default", 99L, listOf(BackupField("key", "value", true, 0))))
+        records = listOf(BackupRecord("record-1", "folder-1", "note", "标题", "账号", "secret", "内容", null, false, 100L, false, null, false, 0, false, "content://image/1", false, false, "default", 99L, false, null, null, listOf(BackupField("key", "value", true, 0))))
     )
+
+
 
     @Test fun encryptedBackup_roundTripsJsonPayload() {
         val stream = ByteArrayOutputStream()
@@ -29,6 +31,7 @@ class BackupCodecTest {
         val stream = ByteArrayOutputStream()
         EncryptedBackupCodec.write(stream, "encrypted-json".toByteArray(), "correct-password".toCharArray())
         val bytes = stream.toByteArray()
+        assertEquals(true, EncryptedBackupCodec.hasMagic(bytes))
         assertFails { EncryptedBackupCodec.read(ByteArrayInputStream(bytes), "wrong-password".toCharArray()) }
         bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
         assertFails { EncryptedBackupCodec.read(ByteArrayInputStream(bytes), "correct-password".toCharArray()) }

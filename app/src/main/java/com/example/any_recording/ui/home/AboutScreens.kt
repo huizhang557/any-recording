@@ -1,14 +1,13 @@
 package com.example.any_recording.ui.home
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,13 +30,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.BuildConfig
-import com.example.any_recording.R
 
 private const val ProjectGitHubUrl = "https://github.com/huizhang557/any-recording"
 
@@ -55,14 +51,13 @@ fun AboutScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher),
-                contentDescription = "随手记应用图标",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.heightIn(max = 96.dp)
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = "随手记应用图标"
             )
             Text("随手记", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+            val buildType = if (BuildConfig.DEBUG) "Debug" else "Release"
+            Text("版本 ${BuildConfig.VERSION_NAME} ($buildType)", style = MaterialTheme.typography.bodyMedium)
             InformationCard {
                 InformationRow(
                     title = "GitHub 项目",
@@ -70,7 +65,11 @@ fun AboutScreen(
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, "在浏览器打开 GitHub 项目") },
                     trailingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
                     onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectGitHubUrl)))
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectGitHubUrl)))
+                        } catch (_: ActivityNotFoundException) {
+                            // A browser is optional; remain on the About screen when none can handle the link.
+                        }
                     }
                 )
                 HorizontalDivider()
@@ -99,11 +98,12 @@ fun LicensesScreen(onBack: () -> Unit) {
 fun PrivacyScreen(onBack: () -> Unit) {
     InformationScreenScaffold(title = "隐私说明", onBack = onBack) { modifier ->
         Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            InformationText("随手记在本机处理和存储便签、文件夹、提醒和相关设置。应用当前不请求 Internet 权限，不提供云同步、广告、统计或第三方数据上传。")
+            InformationText("随手记在本机处理和存储便签、文件夹、提醒和相关设置。应用不提供云同步、广告、统计或第三方数据上传；可选应用内浏览器仅加载你确认的 HTTP/HTTPS 地址。")
+            InformationText("访问锁仅用于限制应用界面中的访问；数据库中的便签内容仍以明文保存在本机，并未加密。请勿将访问锁视为数据加密或安全备份。")
             InformationText("到期提醒是可选功能。只有在你启用提醒并授予通知权限后，应用才会在本机显示提醒通知；你可以随时在系统设置中关闭通知权限。")
-            InformationText("备份由你主动创建和选择保存位置。备份文件使用你设置的密码加密；请妥善保管密码，遗失后应用无法恢复备份内容。")
+            InformationText("备份由你主动创建和选择保存位置。你可选择密码加密备份，也可选择明文 JSON 备份；明文文件可被任何能够读取该文件的人查看。请妥善保管加密备份密码，遗失后应用无法恢复该备份内容。")
             InformationText("备份中的图片仅保存图片 URI 元数据，不会复制图片文件。恢复到另一台设备或图片来源不可用时，原图片可能无法访问。")
-            InformationText("应用当前不使用相机权限，也不使用网络功能。")
+            InformationText("应用当前不使用相机权限；关闭可选应用内浏览器后，不会提供网页访问入口。")
         }
     }
 }

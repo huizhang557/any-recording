@@ -15,6 +15,21 @@ data class RichTextDocument(
         blocks = blocks.take(MAX_BLOCKS).map { it.normalized() }.ifEmpty { listOf(RichTextBlock()) }
     )
 
+    /** Flattens legacy blocks without losing visible text; formatting is kept only for a single block. */
+    fun asSingleEditableBlock(): RichTextDocument {
+        val safe = normalized()
+        if (safe.blocks.size == 1) return safe
+        return RichTextDocument(blocks = listOf(RichTextBlock(text = safe.plainText().take(MAX_BLOCK_LENGTH))))
+    }
+
+    fun withSpan(start: Int, end: Int, transform: (RichTextSpan) -> RichTextSpan): RichTextDocument {
+        val block = asSingleEditableBlock().blocks.single()
+        if (start >= end || block.text.isEmpty()) return this
+        val next = RichTextSpan(start, end).let(transform).normalizedFor(block.text) ?: return this
+        val retained = block.spans.filterNot { it.start == next.start && it.end == next.end }
+        return RichTextDocument(blocks = listOf(block.copy(spans = (retained + next).sortedBy { it.start })))
+    }
+
     companion object {
         const val CURRENT_VERSION = 1
         const val MAX_BLOCKS = 100

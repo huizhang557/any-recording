@@ -29,6 +29,7 @@ sealed interface RecordOperationState {
 class RecordViewModel(app: Application) : AndroidViewModel(app) {
     private val database = RecordDatabase.get(app)
     private val repository = RecordRepository(database)
+    private val unlocks = com.example.any_recording.data.SessionUnlocks()
     private val filter = MutableStateFlow(RecordFilter())
     val currentFilter: StateFlow<RecordFilter> = filter.asStateFlow()
     val folders = repository.folders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -47,7 +48,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun fields(id: Long) = repository.fields(id)
     fun updateFilter(transform: (RecordFilter) -> RecordFilter) { filter.value = transform(filter.value) }
 
-    fun save(record: Record, fields: List<RecordField> = emptyList(), onSuccess: (() -> Unit)? = null) = runOperation {
+    fun save(record: Record, fields: List<RecordField>? = null, onSuccess: (() -> Unit)? = null) = runOperation {
         val savedRecord = repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields)
         ReminderScheduler.sync(getApplication(), savedRecord)
         onSuccess?.invoke()
@@ -58,21 +59,54 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         repository.delete(record)
     }
 
+    fun delete(records: List<Record>) = runOperation {
+        records.forEach { record ->
+            ReminderScheduler.cancel(getApplication(), record.id)
+            repository.delete(record)
+        }
+    }
+
     fun toggleTodo(record: Record) = save(
         record.copy(
             todoCompleted = !record.todoCompleted,
             reminderCompleted = if (!record.todoCompleted) true else record.reminderCompleted
         )
     )
-    fun addFolder(name: String) = runOperation {
+    fun addFolder(name: String, password: String? = null) = runOperation {
         if (name.isBlank()) error("文件夹名称不能为空")
-        repository.addFolder(name, folders.value.size)
+        repository.addFolder(name, folders.value.size, password)
     }
     fun renameFolder(folder: Folder, name: String) = runOperation {
         if (name.isBlank()) error("文件夹名称不能为空")
         repository.renameFolder(folder, name)
     }
     fun deleteFolder(folder: Folder) = runOperation { repository.deleteFolder(folder.id) }
+    fun setRecordPassword(record: Record, password: String?) {
+        val activePassword = password?.takeIf { it.isNotBlank() }
+        val salt = activePassword?.let { com.example.any_recording.data.AccessLock.salt() }
+        save(
+            record.copy(
+                locked = activePassword != null,
+                passwordSalt = salt,
+                passwordVerifier = if (activePassword != null && salt != null) {
+                    com.example.any_recording.data.AccessLock.verifier(activePassword.toCharArray(), salt)
+                } else {
+                    null
+                }
+            )
+        )
+    }
+    fun unlockRecord(record: Record, password: String): Boolean = record.passwordSalt != null && record.passwordVerifier != null && com.example.any_recording.data.AccessLock.matches(password.toCharArray(), record.passwordSalt, record.passwordVerifier).also { if (it) unlocks.unlockRecord(record.id) }
+    fun isRecordUnlocked(record: Record) = !record.locked || unlocks.isRecordUnlocked(record.id)
+    fun setFolderPassword(folder: Folder, password: String?) {
+        val activePassword = password?.takeIf { it.isNotBlank() }
+        val salt = activePassword?.let { com.example.any_recording.data.AccessLock.salt() }
+        runOperation { repository.updateFolderLock(folder.id, activePassword != null, salt, if (activePassword != null && salt != null) com.example.any_recording.data.AccessLock.verifier(activePassword.toCharArray(), salt) else null) }
+    }
+    fun unlockFolder(folder: Folder, password: String): Boolean = folder.passwordSalt != null && folder.passwordVerifier != null && com.example.any_recording.data.AccessLock.matches(password.toCharArray(), folder.passwordSalt, folder.passwordVerifier).also { if (it) unlocks.unlockFolder(folder.id) }
+    fun isFolderUnlocked(folder: Folder) = !folder.locked || unlocks.isFolderUnlocked(folder.id)
+    fun isRecordAccessible(record: Record): Boolean = isRecordUnlocked(record) && (record.folderId?.let { id -> folders.value.firstOrNull { it.id == id }?.let(::isFolderUnlocked) } ?: true)
+    fun exportPlainBackup(output: java.io.OutputStream, onSuccess: (() -> Unit)? = null) = runOperation { output.use { it.write(com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot())) }; onSuccess?.invoke() }
     fun exportBackup(output: java.io.OutputStream, password: CharArray, onSuccess: (() -> Unit)? = null) = runOperation {
         com.example.any_recording.data.EncryptedBackupCodec.write(output, com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot()), password)
         onSuccess?.invoke()

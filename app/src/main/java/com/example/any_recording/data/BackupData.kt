@@ -23,7 +23,7 @@ data class BackupSnapshot(
 }
 
 data class BackupSummary(val folderCount: Int, val recordCount: Int, val fieldCount: Int, val imageUriCount: Int)
-data class BackupFolder(val exportId: String, val name: String, val sortOrder: Int, val isSystemPreset: Boolean)
+data class BackupFolder(val exportId: String, val name: String, val sortOrder: Int, val isSystemPreset: Boolean, val locked: Boolean = false, val passwordSalt: String? = null, val passwordVerifier: String? = null)
 data class BackupRecord(
     val exportId: String,
     val folderExportId: String?,
@@ -45,13 +45,16 @@ data class BackupRecord(
     val todoCompleted: Boolean,
     val backgroundColorId: String,
     val createdAt: Long,
+    val locked: Boolean = false,
+    val passwordSalt: String? = null,
+    val passwordVerifier: String? = null,
     val fields: List<BackupField>
 )
 data class BackupField(val fieldKey: String, val fieldValue: String, val sensitive: Boolean, val sortOrder: Int)
 
 enum class BackupImportMode { MERGE, REPLACE }
 
-/** JSON payload codec. The JSON is always encrypted before it leaves the process. */
+/** Portable JSON payload codec. Plain JSON exports are intentionally unencrypted; callers must label this clearly. */
 object BackupJsonCodec {
     private const val FORMAT_VERSION = 1
 
@@ -72,7 +75,7 @@ object BackupJsonCodec {
     }
 
     private fun folderJson(folder: BackupFolder) = JSONObject().apply {
-        put("exportId", folder.exportId); put("name", folder.name); put("sortOrder", folder.sortOrder); put("isSystemPreset", folder.isSystemPreset)
+        put("exportId", folder.exportId); put("name", folder.name); put("sortOrder", folder.sortOrder); put("isSystemPreset", folder.isSystemPreset); put("locked", folder.locked); put("passwordSalt", folder.passwordSalt); put("passwordVerifier", folder.passwordVerifier)
     }
     private fun recordJson(record: BackupRecord) = JSONObject().apply {
         put("exportId", record.exportId); put("folderExportId", record.folderExportId); put("type", record.type); put("title", record.title)
@@ -80,13 +83,13 @@ object BackupJsonCodec {
         put("favorite", record.favorite); put("updatedAt", record.updatedAt); put("pinned", record.pinned); put("dueAt", record.dueAt)
         put("reminderEnabled", record.reminderEnabled); put("reminderOffsetDays", record.reminderOffsetDays); put("reminderCompleted", record.reminderCompleted)
         put("imageUri", record.imageUri); put("isTodo", record.isTodo); put("todoCompleted", record.todoCompleted)
-        put("backgroundColorId", record.backgroundColorId); put("createdAt", record.createdAt)
+        put("backgroundColorId", record.backgroundColorId); put("createdAt", record.createdAt); put("locked", record.locked); put("passwordSalt", record.passwordSalt); put("passwordVerifier", record.passwordVerifier)
         put("fields", JSONArray(record.fields.map { field -> JSONObject().apply { put("fieldKey", field.fieldKey); put("fieldValue", field.fieldValue); put("sensitive", field.sensitive); put("sortOrder", field.sortOrder) } }))
     }
-    private fun folderFromJson(json: JSONObject) = BackupFolder(json.requiredString("exportId"), json.requiredString("name"), json.optInt("sortOrder"), json.optBoolean("isSystemPreset"))
+    private fun folderFromJson(json: JSONObject) = BackupFolder(json.requiredString("exportId"), json.requiredString("name"), json.optInt("sortOrder"), json.optBoolean("isSystemPreset"), json.optBoolean("locked"), json.nullableString("passwordSalt"), json.nullableString("passwordVerifier"))
     private fun recordFromJson(json: JSONObject): BackupRecord {
         val fields = json.getJSONArray("fields").mapObjects { field -> BackupField(field.requiredString("fieldKey"), field.requiredString("fieldValue"), field.optBoolean("sensitive"), field.optInt("sortOrder")) }
-        return BackupRecord(json.requiredString("exportId"), json.nullableString("folderExportId"), json.requiredString("type"), json.requiredString("title"), json.requiredString("account"), json.requiredString("secret"), json.requiredString("note"), json.nullableString("richTextJson"), json.optBoolean("favorite"), json.getLong("updatedAt"), json.optBoolean("pinned"), json.nullableLong("dueAt"), json.optBoolean("reminderEnabled"), json.optInt("reminderOffsetDays"), json.optBoolean("reminderCompleted"), json.nullableString("imageUri"), json.optBoolean("isTodo"), json.optBoolean("todoCompleted"), json.requiredString("backgroundColorId"), json.getLong("createdAt"), fields)
+        return BackupRecord(json.requiredString("exportId"), json.nullableString("folderExportId"), json.requiredString("type"), json.requiredString("title"), json.requiredString("account"), json.requiredString("secret"), json.requiredString("note"), json.nullableString("richTextJson"), json.optBoolean("favorite"), json.getLong("updatedAt"), json.optBoolean("pinned"), json.nullableLong("dueAt"), json.optBoolean("reminderEnabled"), json.optInt("reminderOffsetDays"), json.optBoolean("reminderCompleted"), json.nullableString("imageUri"), json.optBoolean("isTodo"), json.optBoolean("todoCompleted"), json.requiredString("backgroundColorId"), json.getLong("createdAt"), json.optBoolean("locked"), json.nullableString("passwordSalt"), json.nullableString("passwordVerifier"), fields)
     }
     private inline fun <T> JSONArray.mapObjects(mapper: (JSONObject) -> T): List<T> = List(length()) { index -> mapper(getJSONObject(index)) }
     private fun JSONObject.requiredString(name: String): String = getString(name).also { require(it.isNotBlank()) { "备份缺少 $name" } }
@@ -103,6 +106,10 @@ object EncryptedBackupCodec {
     private const val KEY_BITS = 256
     private const val ITERATIONS = 210_000
     private const val MAX_CIPHERTEXT_BYTES = 32 * 1024 * 1024
+
+    /** Returns true only for the versioned encrypted backup envelope. */
+    fun hasMagic(bytes: ByteArray): Boolean = bytes.size >= magic.size &&
+        bytes.copyOfRange(0, magic.size).contentEquals(magic)
 
     fun write(output: OutputStream, plaintext: ByteArray, password: CharArray) {
         require(password.size >= 8) { "备份密码至少需要 8 位" }

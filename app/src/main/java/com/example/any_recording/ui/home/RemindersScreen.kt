@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.R
+import com.example.any_recording.ui.home.formatRecordDate
 import com.example.any_recording.data.Record
 import java.text.DateFormat
 
@@ -79,7 +80,7 @@ private fun LazyColumnWithReminders(
     ) {
         items(records, key = { it.id }) { record ->
             val dueAt = record.dueAt
-            val dueDate = dueAt?.let { DateFormat.getDateInstance().format(it) }
+            val dueDate = dueAt?.let(::formatRecordDate)
                 ?: stringResource(R.string.unknown_due_date)
             val statusResId = if (dueAt != null && dueAt < System.currentTimeMillis()) {
                 R.string.reminder_overdue

@@ -24,12 +24,12 @@ data class Record(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val exportId: String = UUID.randomUUID().toString(),
     val type: String = "note", val title: String = "", val account: String = "", val secret: String = "", val note: String = "",
-    /** Versioned JSON rich text. `note` remains a plain-text compatibility/search summary. */
     val richTextJson: String? = null,
     val favorite: Boolean = false, val updatedAt: Long = System.currentTimeMillis(), val pinned: Boolean = false,
     val dueAt: Long? = null, val reminderEnabled: Boolean = false, val reminderOffsetDays: Int = 0, val reminderCompleted: Boolean = false,
     val folderId: Long? = null, val imageUri: String? = null, val isTodo: Boolean = false, val todoCompleted: Boolean = false,
-    val backgroundColorId: String = BackgroundColorId.DEFAULT, val createdAt: Long = System.currentTimeMillis()
+    val backgroundColorId: String = BackgroundColorId.DEFAULT, val createdAt: Long = System.currentTimeMillis(),
+    val locked: Boolean = false, val passwordSalt: String? = null, val passwordVerifier: String? = null
 )
 
 object BackgroundColorId {
@@ -40,7 +40,11 @@ object BackgroundColorId {
 }
 
 @Entity(tableName = "folders")
-data class Folder(@PrimaryKey(autoGenerate = true) val id: Long = 0, val exportId: String = UUID.randomUUID().toString(), val name: String, val sortOrder: Int = 0, val isSystemPreset: Boolean = false)
+data class Folder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val exportId: String = UUID.randomUUID().toString(), val name: String, val sortOrder: Int = 0,
+    val isSystemPreset: Boolean = false, val locked: Boolean = false, val passwordSalt: String? = null, val passwordVerifier: String? = null
+)
 @Entity(tableName = "record_fields")
 data class RecordField(@PrimaryKey(autoGenerate = true) val id: Long = 0, val recordId: Long, val fieldKey: String, val fieldValue: String, val sensitive: Boolean = false, val sortOrder: Int = 0)
 
@@ -81,7 +85,7 @@ interface FolderDao {
     @Transaction suspend fun deleteAndUncategorize(folderId: Long) { moveRecordsToUncategorized(folderId); deleteById(folderId) }
 }
 
-@Database(entities = [Record::class, Folder::class, RecordField::class], version = 6, exportSchema = false)
+@Database(entities = [Record::class, Folder::class, RecordField::class], version = 7, exportSchema = false)
 abstract class RecordDatabase : RoomDatabase() {
     abstract fun recordDao(): RecordDao
     abstract fun folderDao(): FolderDao
@@ -97,9 +101,24 @@ abstract class RecordDatabase : RoomDatabase() {
             db.query("SELECT id FROM folders").use { cursor -> while (cursor.moveToNext()) db.execSQL("UPDATE folders SET exportId = ? WHERE id = ?", arrayOf(UUID.randomUUID().toString(), cursor.getLong(0))) }
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_records_exportId ON records(exportId)"); db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_folders_exportId ON folders(exportId)")
         } }
-        private fun insertDefaultFolders(db: SupportSQLiteDatabase) { listOf("工作", "生活", "社交", "其他").forEachIndexed { index, name -> db.execSQL("INSERT INTO folders (exportId, name, sortOrder, isSystemPreset) VALUES (?, ?, ?, 1)", arrayOf(UUID.randomUUID().toString(), name, index)) } }
+        internal val MIGRATION_6_7 = object : Migration(6, 7) { override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE records ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE records ADD COLUMN passwordSalt TEXT")
+            db.execSQL("ALTER TABLE records ADD COLUMN passwordVerifier TEXT")
+            db.execSQL("ALTER TABLE folders ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE folders ADD COLUMN passwordSalt TEXT")
+            db.execSQL("ALTER TABLE folders ADD COLUMN passwordVerifier TEXT")
+        } }
+        private fun insertDefaultFolders(db: SupportSQLiteDatabase) {
+            listOf("工作", "生活", "社交", "其他").forEachIndexed { index, name ->
+                db.execSQL(
+                    "INSERT INTO folders (exportId, name, sortOrder, isSystemPreset, locked) VALUES (?, ?, ?, 1, 0)",
+                    arrayOf(UUID.randomUUID().toString(), name, index)
+                )
+            }
+        }
         @Volatile private var instance: RecordDatabase? = null
-        fun get(context: Context): RecordDatabase = instance ?: synchronized(this) { instance ?: Room.databaseBuilder(context, RecordDatabase::class.java, "records.db").addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).addCallback(object : Callback() { override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultFolders(db) }).build().also { instance = it } }
+        fun get(context: Context): RecordDatabase = instance ?: synchronized(this) { instance ?: Room.databaseBuilder(context, RecordDatabase::class.java, "records.db").addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).addCallback(object : Callback() { override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultFolders(db) }).build().also { instance = it } }
     }
 }
 
@@ -107,29 +126,64 @@ class RecordRepository(private val database: RecordDatabase) {
     private val recordDao = database.recordDao(); private val folderDao = database.folderDao()
     val records: Flow<List<Record>> = recordDao.observeAll(); val folders: Flow<List<Folder>> = folderDao.observeAll()
     fun record(id: Long): Flow<Record?> = recordDao.observe(id); fun fields(id: Long): Flow<List<RecordField>> = recordDao.observeFields(id)
-    suspend fun save(record: Record, fields: List<RecordField>): Record = recordDao.saveWithFields(record.copy(note = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note).plainText(), reminderEnabled = record.reminderEnabled && record.dueAt != null, reminderOffsetDays = record.reminderOffsetDays.takeIf { it in setOf(0, 3, 7, 30) } ?: 0), fields)
+    suspend fun save(record: Record, fields: List<RecordField>? = null): Record {
+        val normalizedRecord = record.copy(
+            note = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note).plainText(),
+            reminderEnabled = record.reminderEnabled && record.dueAt != null,
+            reminderOffsetDays = record.reminderOffsetDays.takeIf { it in setOf(0, 3, 7, 30) } ?: 0
+        )
+        return if (fields == null) {
+            check(normalizedRecord.id != 0L) { "Cannot update a record before it is inserted" }
+            recordDao.update(normalizedRecord)
+            normalizedRecord
+        } else {
+            recordDao.saveWithFields(normalizedRecord, fields)
+        }
+    }
     suspend fun delete(record: Record) = recordDao.delete(record)
-    suspend fun addFolder(name: String, order: Int) = folderDao.insert(Folder(name = name.trim(), sortOrder = order))
+    suspend fun addFolder(name: String, order: Int, password: String? = null): Long {
+        val activePassword = password?.takeIf { it.isNotBlank() }
+        val salt = activePassword?.let { AccessLock.salt() }
+        val verifier = if (activePassword != null && salt != null) {
+            AccessLock.verifier(activePassword.toCharArray(), salt)
+        } else {
+            null
+        }
+        return folderDao.insert(
+            Folder(
+                name = name.trim(),
+                sortOrder = order,
+                locked = activePassword != null,
+                passwordSalt = salt,
+                passwordVerifier = verifier
+            )
+        )
+    }
     suspend fun renameFolder(folder: Folder, name: String) = folderDao.update(folder.copy(name = name.trim()))
+    suspend fun updateFolder(folder: Folder) = folderDao.update(folder)
+    suspend fun updateFolderLock(folderId: Long, locked: Boolean, salt: String?, verifier: String?) { folderDao.getAll().firstOrNull { it.id == folderId }?.let { folderDao.update(it.copy(locked = locked, passwordSalt = salt, passwordVerifier = verifier)) } }
     suspend fun deleteFolder(folderId: Long) = folderDao.deleteAndUncategorize(folderId)
     suspend fun snapshot(): BackupSnapshot {
         val folders = folderDao.getAll()
         val folderExportIds = folders.associate { it.id to it.exportId }
         return BackupSnapshot(
-            folders.map { BackupFolder(it.exportId, it.name, it.sortOrder, it.isSystemPreset) },
+            folders.map { BackupFolder(it.exportId, it.name, it.sortOrder, it.isSystemPreset, it.locked, it.passwordSalt, it.passwordVerifier) },
             recordDao.getAll().map { record ->
-                BackupRecord(record.exportId, record.folderId?.let(folderExportIds::get), record.type, record.title, record.account, record.secret, record.note, record.richTextJson, record.favorite, record.updatedAt, record.pinned, record.dueAt, record.reminderEnabled, record.reminderOffsetDays, record.reminderCompleted, record.imageUri, record.isTodo, record.todoCompleted, record.backgroundColorId, record.createdAt, recordDao.getFields(record.id).map { BackupField(it.fieldKey, it.fieldValue, it.sensitive, it.sortOrder) })
+                BackupRecord(record.exportId, record.folderId?.let(folderExportIds::get), record.type, record.title, record.account, record.secret, record.note, record.richTextJson, record.favorite, record.updatedAt, record.pinned, record.dueAt, record.reminderEnabled, record.reminderOffsetDays, record.reminderCompleted, record.imageUri, record.isTodo, record.todoCompleted, record.backgroundColorId, record.createdAt, record.locked, record.passwordSalt, record.passwordVerifier, recordDao.getFields(record.id).map { BackupField(it.fieldKey, it.fieldValue, it.sensitive, it.sortOrder) })
             }
         )
     }
     suspend fun import(snapshot: BackupSnapshot, mode: BackupImportMode): List<Record> = database.withTransaction {
         if (mode == BackupImportMode.REPLACE) { recordDao.deleteAllFields(); recordDao.deleteAll(); folderDao.deleteAll() }
         val folderIds = mutableMapOf<String, Long>(); snapshot.folders.forEach { incoming ->
-            val current = folderDao.getByExportId(incoming.exportId); val id = current?.id ?: folderDao.insert(Folder(exportId = incoming.exportId, name = incoming.name, sortOrder = incoming.sortOrder, isSystemPreset = incoming.isSystemPreset)); if (current != null) folderDao.update(current.copy(name = incoming.name, sortOrder = incoming.sortOrder, isSystemPreset = incoming.isSystemPreset)); folderIds[incoming.exportId] = id
+            val current = folderDao.getByExportId(incoming.exportId)
+            val id = current?.id ?: folderDao.insert(Folder(exportId = incoming.exportId, name = incoming.name, sortOrder = incoming.sortOrder, isSystemPreset = incoming.isSystemPreset, locked = incoming.locked, passwordSalt = incoming.passwordSalt, passwordVerifier = incoming.passwordVerifier))
+            if (current != null) folderDao.update(current.copy(name = incoming.name, sortOrder = incoming.sortOrder, isSystemPreset = incoming.isSystemPreset, locked = incoming.locked, passwordSalt = incoming.passwordSalt, passwordVerifier = incoming.passwordVerifier))
+            folderIds[incoming.exportId] = id
         }
         snapshot.records.mapNotNull { incoming ->
             val current = recordDao.getByExportId(incoming.exportId); if (mode == BackupImportMode.MERGE && current != null && current.updatedAt > incoming.updatedAt) return@mapNotNull null
-            val record = Record(id = current?.id ?: 0, exportId = incoming.exportId, type = incoming.type, title = incoming.title, account = incoming.account, secret = incoming.secret, note = incoming.note, richTextJson = incoming.richTextJson, favorite = incoming.favorite, updatedAt = incoming.updatedAt, pinned = incoming.pinned, dueAt = incoming.dueAt, reminderEnabled = incoming.reminderEnabled, reminderOffsetDays = incoming.reminderOffsetDays, reminderCompleted = incoming.reminderCompleted, folderId = incoming.folderExportId?.let(folderIds::get), imageUri = incoming.imageUri, isTodo = incoming.isTodo, todoCompleted = incoming.todoCompleted, backgroundColorId = incoming.backgroundColorId, createdAt = incoming.createdAt)
+            val record = Record(id = current?.id ?: 0, exportId = incoming.exportId, type = incoming.type, title = incoming.title, account = incoming.account, secret = incoming.secret, note = incoming.note, richTextJson = incoming.richTextJson, favorite = incoming.favorite, updatedAt = incoming.updatedAt, pinned = incoming.pinned, dueAt = incoming.dueAt, reminderEnabled = incoming.reminderEnabled, reminderOffsetDays = incoming.reminderOffsetDays, reminderCompleted = incoming.reminderCompleted, folderId = incoming.folderExportId?.let(folderIds::get), imageUri = incoming.imageUri, isTodo = incoming.isTodo, todoCompleted = incoming.todoCompleted, backgroundColorId = incoming.backgroundColorId, createdAt = incoming.createdAt, locked = incoming.locked, passwordSalt = incoming.passwordSalt, passwordVerifier = incoming.passwordVerifier)
             recordDao.saveWithFields(record, incoming.fields.map { RecordField(recordId = 0, fieldKey = it.fieldKey, fieldValue = it.fieldValue, sensitive = it.sensitive, sortOrder = it.sortOrder) })
         }
     }

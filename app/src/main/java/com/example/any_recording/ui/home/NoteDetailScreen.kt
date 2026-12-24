@@ -2,12 +2,13 @@ package com.example.any_recording.ui.home
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,7 +53,7 @@ import com.example.any_recording.data.RichTextBlock
 import com.example.any_recording.data.RichTextBlockType
 import com.example.any_recording.data.RichTextJsonCodec
 import com.example.any_recording.ui.theme.recordBackgroundColor
-import java.text.DateFormat
+import com.example.any_recording.ui.home.formatRecordDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,17 +68,47 @@ fun NoteDetailScreen(record: Record, fields: List<RecordField>, onBack: () -> Un
 
 @Composable private fun NoteContentCard(record: Record) { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(record.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.headlineSmall)
-    Text("更新于 ${DateFormat.getDateTimeInstance().format(record.updatedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("更新于 ${formatRecordDate(record.updatedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    record.imageUri?.let { SafeImagePreview(it, Modifier.fillMaxWidth().height(220.dp)) }
     val document = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note)
-    if (document.plainText().isNotBlank()) { HorizontalDivider(); document.blocks.forEach { RichTextBlockContent(it) } }
+    if (document.plainText().isNotBlank()) {
+        HorizontalDivider()
+        var orderedListNumber = 0
+        document.blocks.forEach { block ->
+            val prefix = when (block.type) {
+                RichTextBlockType.ORDERED_LIST -> "${++orderedListNumber}. "
+                RichTextBlockType.UNORDERED_LIST -> {
+                    orderedListNumber = 0
+                    "• "
+                }
+                else -> {
+                    orderedListNumber = 0
+                    ""
+                }
+            }
+            RichTextBlockContent(block, prefix)
+        }
+    }
 } } }
 
-@Composable private fun RichTextBlockContent(block: RichTextBlock) {
+@Composable private fun RichTextBlockContent(block: RichTextBlock, prefix: String = "") {
     val context = LocalContext.current
     val rendered = richTextAnnotatedString(block)
+    val text = buildAnnotatedString {
+        append(prefix)
+        append(rendered)
+    }
     val textStyle = when (block.type) { RichTextBlockType.TITLE -> MaterialTheme.typography.headlineSmall; RichTextBlockType.SUBHEADING -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge }
-    val prefix = when (block.type) { RichTextBlockType.ORDERED_LIST -> "1. "; RichTextBlockType.UNORDERED_LIST -> "• "; else -> "" }
-    Text(prefix + rendered, style = textStyle, textAlign = when (block.alignment) { RichTextAlignment.START -> TextAlign.Start; RichTextAlignment.CENTER -> TextAlign.Center; RichTextAlignment.END -> TextAlign.End }, modifier = Modifier.fillMaxWidth().clickable(enabled = rendered.getStringAnnotations("url", 0, rendered.length).isNotEmpty()) { rendered.getStringAnnotations("url", 0, rendered.length).firstOrNull()?.let { annotation -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) } })
+    ClickableText(
+        text = text,
+        style = textStyle.copy(textAlign = when (block.alignment) { RichTextAlignment.START -> TextAlign.Start; RichTextAlignment.CENTER -> TextAlign.Center; RichTextAlignment.END -> TextAlign.End }),
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { offset ->
+            text.getStringAnnotations("url", offset, offset).firstOrNull()?.let { annotation ->
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) }
+            }
+        }
+    )
 }
 
 private fun richTextAnnotatedString(block: RichTextBlock): AnnotatedString = buildAnnotatedString {
@@ -89,5 +120,5 @@ private fun richTextAnnotatedString(block: RichTextBlock): AnnotatedString = bui
     }
 }
 
-@Composable private fun NoteMetadataCard(record: Record) { if (record.imageUri == null && record.dueAt == null) return; Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) { Column { record.imageUri?.let { imageUri -> ListItem(headlineContent = { Text("已附加图片") }, supportingContent = { Text(imageUri.take(72), maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingContent = { Icon(Icons.Default.Image, "图片附件") }) }; record.dueAt?.let { dueAt -> ListItem(headlineContent = { Text("到期时间") }, supportingContent = { Text(DateFormat.getDateTimeInstance().format(dueAt)) }, leadingContent = { Icon(Icons.Default.CalendarToday, "到期时间") }) } } } }
+@Composable private fun NoteMetadataCard(record: Record) { if (record.dueAt == null) return; Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) { Column { record.dueAt?.let { dueAt -> ListItem(headlineContent = { Text("到期时间") }, supportingContent = { Text(formatRecordDate(dueAt)) }, leadingContent = { Icon(Icons.Default.CalendarToday, "到期时间") }) } } } }
 @Composable private fun CustomFieldsCard(fields: List<RecordField>, visibleFields: MutableMap<Long, Boolean>) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("自定义字段", style = MaterialTheme.typography.titleMedium); Card(Modifier.fillMaxWidth()) { Column { fields.forEachIndexed { index, field -> if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp)); val visible = visibleFields[field.id] == true; ListItem(headlineContent = { Text(field.fieldKey) }, supportingContent = { Text(if (field.sensitive && !visible) "••••••" else field.fieldValue) }, leadingContent = { Icon(Icons.Default.Info, "字段：${field.fieldKey}") }, trailingContent = if (field.sensitive) ({ IconButton(onClick = { visibleFields[field.id] = !visible }) { Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (visible) "隐藏${field.fieldKey}" else "显示${field.fieldKey}") } }) else null) } } } } }
