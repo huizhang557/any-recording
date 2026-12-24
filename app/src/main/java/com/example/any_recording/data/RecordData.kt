@@ -45,7 +45,14 @@ object BackgroundColorId {
     const val PRIMARY = "primary"
     const val SECONDARY = "secondary"
     const val TERTIARY = "tertiary"
-    val entries = listOf(DEFAULT, PRIMARY, SECONDARY, TERTIARY)
+    const val PURPLE = "purple"
+    const val GREEN = "green"
+    const val YELLOW = "yellow"
+    const val BLUE = "blue"
+
+    /** Presets for newly edited records; legacy semantic values remain readable. */
+    val presetEntries = listOf(PURPLE, GREEN, YELLOW, BLUE)
+    val entries = listOf(DEFAULT, PRIMARY, SECONDARY, TERTIARY) + presetEntries
 }
 
 @Entity(tableName = "folders")

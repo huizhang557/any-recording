@@ -16,8 +16,8 @@ import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.Folder
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordFilter
+import com.example.any_recording.ui.theme.recordBackgroundColor
 import java.text.DateFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,20 +64,24 @@ fun HomeScreen(
     onFolders: () -> Unit,
     onDetail: (Record) -> Unit,
     onToggleFavorite: (Record) -> Unit,
+    onNavigateToNotes: () -> Unit,
+    onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    isFavoritesScreen: Boolean = false
 ) {
-    var searchVisible by remember { mutableStateOf(filter.query.isNotBlank()) }
+    var searchVisible by remember(isFavoritesScreen) { mutableStateOf(filter.query.isNotBlank()) }
+    val title = if (isFavoritesScreen) "收藏" else "便签"
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("便签") },
+                title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onFolders) {
                         Icon(
-                            imageVector = Icons.Default.CreateNewFolder,
-                            contentDescription = "管理文件夹"
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "打开文件夹管理"
                         )
                     }
                 },
@@ -84,7 +89,7 @@ fun HomeScreen(
                     IconButton(onClick = { searchVisible = !searchVisible }) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = if (searchVisible) "收起搜索" else "搜索便签"
+                            contentDescription = if (searchVisible) "关闭便签搜索" else "搜索便签"
                         )
                     }
                 }
@@ -92,23 +97,20 @@ fun HomeScreen(
         },
         bottomBar = {
             AppNavigationBar(
-                selected = AppSection.Notes,
-                onNotes = {},
+                selected = if (isFavoritesScreen) AppSection.Favorites else AppSection.Notes,
+                onNotes = onNavigateToNotes,
+                onFavorites = onNavigateToFavorites,
                 onTodo = onNavigateToTodo,
                 onSettings = onNavigateToSettings
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "新建便签"
-                    )
-                },
-                text = { Text("新建") }
-            )
+            FloatingActionButton(onClick = onAdd) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "新建便签"
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -121,31 +123,23 @@ fun HomeScreen(
             if (searchVisible) {
                 OutlinedTextField(
                     value = filter.query,
-                    onValueChange = { query ->
-                        onFilterChange(filter.copy(query = query))
-                    },
+                    onValueChange = { query -> onFilterChange(filter.copy(query = query)) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("搜索便签") },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "搜索关键词"
-                        )
+                        Icon(Icons.Default.Search, contentDescription = "搜索关键词")
                     },
                     singleLine = true
                 )
             }
 
-            FolderFilterRow(
-                folders = folders,
-                filter = filter,
-                onFilterChange = onFilterChange
-            )
+            FolderFilterRow(folders = folders, filter = filter, onFilterChange = onFilterChange)
 
             if (records.isEmpty()) {
                 EmptyNotesState(
                     modifier = Modifier.weight(1f),
-                    onAdd = onAdd
+                    onAdd = onAdd,
+                    isFavoritesScreen = isFavoritesScreen
                 )
             } else {
                 LazyColumn(
@@ -155,9 +149,7 @@ fun HomeScreen(
                     items(records, key = { record -> record.id }) { record ->
                         RecordCard(
                             record = record,
-                            folderName = folders.firstOrNull { folder ->
-                                folder.id == record.folderId
-                            }?.name,
+                            folderName = folders.firstOrNull { it.id == record.folderId }?.name,
                             onClick = { onDetail(record) },
                             onToggleFavorite = { onToggleFavorite(record) }
                         )
@@ -175,31 +167,23 @@ private fun FolderFilterRow(
     onFilterChange: (RecordFilter) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         InputChip(
             selected = filter.folderId == null && !filter.uncategorizedOnly,
-            onClick = {
-                onFilterChange(filter.copy(folderId = null, uncategorizedOnly = false))
-            },
+            onClick = { onFilterChange(filter.copy(folderId = null, uncategorizedOnly = false)) },
             label = { Text("全部") }
         )
         InputChip(
             selected = filter.uncategorizedOnly,
-            onClick = {
-                onFilterChange(filter.copy(folderId = null, uncategorizedOnly = true))
-            },
+            onClick = { onFilterChange(filter.copy(folderId = null, uncategorizedOnly = true)) },
             label = { Text("未分类") }
         )
         folders.forEach { folder ->
             InputChip(
                 selected = filter.folderId == folder.id,
-                onClick = {
-                    onFilterChange(filter.copy(folderId = folder.id, uncategorizedOnly = false))
-                },
+                onClick = { onFilterChange(filter.copy(folderId = folder.id, uncategorizedOnly = false)) },
                 label = { Text(folder.name) }
             )
         }
@@ -216,164 +200,76 @@ private fun RecordCard(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+        colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilledTonalIconButton(onClick = onClick) {
-                Icon(
-                    imageVector = if (record.isTodo) Icons.Default.Today else Icons.AutoMirrored.Filled.Note,
-                    contentDescription = if (record.isTodo) "待办便签" else "打开便签"
-                )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(record.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (record.note.isNotBlank()) {
+                        Text(record.note, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (record.favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = if (record.favorite) "取消收藏此便签" else "收藏此便签",
+                        tint = if (record.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = "查看便签详情", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            if (folderName != null) {
                 Text(
-                    text = record.title.ifBlank { "无标题便签" },
-                    style = MaterialTheme.typography.titleMedium,
+                    text = folderName,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (record.note.isNotBlank()) {
-                    Text(
-                        text = record.note,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                RecordMetadata(
-                    folderName = folderName,
-                    updatedAt = record.updatedAt
-                )
             }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (record.favorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = if (record.favorite) "取消收藏" else "收藏便签",
-                    tint = if (record.favorite) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("创建 ${DateFormat.getDateInstance().format(record.createdAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("更新 ${DateFormat.getDateInstance().format(record.updatedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = "查看便签详情",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
 
 @Composable
-private fun RecordMetadata(folderName: String?, updatedAt: Long) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (folderName != null) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = "所属文件夹",
-                tint = MaterialTheme.colorScheme.secondary
-            )
-            Text(
-                text = folderName,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Text(
-            text = DateFormat.getDateInstance().format(updatedAt),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun EmptyNotesState(modifier: Modifier = Modifier, onAdd: () -> Unit) {
-    Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+private fun EmptyNotesState(modifier: Modifier = Modifier, onAdd: () -> Unit, isFavoritesScreen: Boolean) {
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FilledTonalIconButton(onClick = onAdd) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Notes,
-                    contentDescription = "新建第一条便签"
-                )
+                Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = "新建第一条便签")
             }
-            Text("还没有便签", style = MaterialTheme.typography.titleMedium)
+            Text(if (isFavoritesScreen) "还没有收藏便签" else "还没有便签", style = MaterialTheme.typography.titleMedium)
             Text(
-                text = "点击“新建”，记录重要信息。",
+                if (isFavoritesScreen) "点击便签上的星标即可收藏。" else "点击右下角新建按钮，记录重要信息。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
 
-enum class AppSection {
-    Notes,
-    Todo,
-    Settings
-}
+enum class AppSection { Notes, Favorites, Todo, Settings }
 
 @Composable
 fun AppNavigationBar(
     selected: AppSection,
     onNotes: () -> Unit,
+    onFavorites: () -> Unit,
     onTodo: () -> Unit,
     onSettings: () -> Unit
 ) {
     NavigationBar {
-        NavigationBarItem(
-            selected = selected == AppSection.Notes,
-            onClick = onNotes,
-            icon = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Note,
-                    contentDescription = "便签"
-                )
-            },
-            label = { Text("便签") }
-        )
-        NavigationBarItem(
-            selected = selected == AppSection.Todo,
-            onClick = onTodo,
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Today,
-                    contentDescription = "待办"
-                )
-            },
-            label = { Text("待办") }
-        )
-        NavigationBarItem(
-            selected = selected == AppSection.Settings,
-            onClick = onSettings,
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "设置"
-                )
-            },
-            label = { Text("设置") }
-        )
+        NavigationBarItem(selected == AppSection.Notes, onNotes, { Icon(Icons.AutoMirrored.Filled.Note, "便签") }, label = { Text("便签") })
+        NavigationBarItem(selected == AppSection.Favorites, onFavorites, { Icon(Icons.Default.Star, "收藏") }, label = { Text("收藏") })
+        NavigationBarItem(selected == AppSection.Todo, onTodo, { Icon(Icons.Default.Today, "待办") }, label = { Text("待办") })
+        NavigationBarItem(selected == AppSection.Settings, onSettings, { Icon(Icons.Default.Settings, "设置") }, label = { Text("设置") })
     }
 }

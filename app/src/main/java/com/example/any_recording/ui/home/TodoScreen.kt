@@ -38,6 +38,7 @@ fun TodoScreen(
     onToggle: (Record) -> Unit,
     onDetail: (Record) -> Unit,
     onNavigateToNotes: () -> Unit,
+    onNavigateToFavorites: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     Scaffold(
@@ -46,6 +47,7 @@ fun TodoScreen(
             AppNavigationBar(
                 selected = AppSection.Todo,
                 onNotes = onNavigateToNotes,
+                onFavorites = onNavigateToFavorites,
                 onTodo = {},
                 onSettings = onNavigateToSettings
             )

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordField
+import com.example.any_recording.ui.theme.recordBackgroundColor
 import java.text.DateFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,7 +100,12 @@ fun NoteDetailScreen(
 
 @Composable
 private fun NoteContentCard(record: Record) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = recordBackgroundColor(record.backgroundColorId)
+        )
+    ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

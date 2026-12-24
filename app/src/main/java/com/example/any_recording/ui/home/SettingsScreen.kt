@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 fun SettingsScreen(
     onFolders: () -> Unit,
     onNavigateToNotes: () -> Unit,
+    onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit
 ) {
     Scaffold(
@@ -36,6 +37,7 @@ fun SettingsScreen(
             AppNavigationBar(
                 selected = AppSection.Settings,
                 onNotes = onNavigateToNotes,
+                onFavorites = onNavigateToFavorites,
                 onTodo = onNavigateToTodo,
                 onSettings = {}
             )
