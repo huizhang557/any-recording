@@ -6,50 +6,22 @@ import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-private const val LegacyAccountPassword = "账号密码"
-private const val LegacyBankCard = "银行卡"
-private const val LegacyPhoneCard = "手机卡"
-private const val LegacySubscription = "订阅/会员"
-private const val LegacyServer = "服务器"
-private const val LegacyNote = "普通笔记"
-
-enum class RecordType(val id: String) {
-    ACCOUNT_PASSWORD("account_password"),
-    BANK_CARD("bank_card"),
-    PHONE_CARD("phone_card"),
-    SUBSCRIPTION("subscription"),
-    SERVER("server"),
-    NOTE("note");
-
-    companion object {
-        fun fromId(id: String): RecordType = entries.firstOrNull { it.id == id } ?: NOTE
-
-        fun fromLegacyValue(value: String): RecordType? = when (value) {
-            LegacyAccountPassword -> ACCOUNT_PASSWORD
-            LegacyBankCard -> BANK_CARD
-            LegacyPhoneCard -> PHONE_CARD
-            LegacySubscription -> SUBSCRIPTION
-            LegacyServer -> SERVER
-            LegacyNote -> NOTE
-            else -> entries.firstOrNull { it.id == value }
-        }
-    }
-}
-
 @Entity(tableName = "records")
 data class Record(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val type: String,
-    val title: String,
+    val type: String = "note",
+    val title: String = "",
     val account: String = "",
     val secret: String = "",
     val note: String = "",
@@ -58,8 +30,40 @@ data class Record(
     val pinned: Boolean = false,
     val dueAt: Long? = null,
     val reminderEnabled: Boolean = false,
-    val reminderOffsetDays: Int = 7,
-    val reminderCompleted: Boolean = false
+    val reminderOffsetDays: Int = 0,
+    val reminderCompleted: Boolean = false,
+    val folderId: Long? = null,
+    val imageUri: String? = null,
+    val isTodo: Boolean = false,
+    val todoCompleted: Boolean = false,
+    val backgroundColorId: String = BackgroundColorId.DEFAULT,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+object BackgroundColorId {
+    const val DEFAULT = "default"
+    const val PRIMARY = "primary"
+    const val SECONDARY = "secondary"
+    const val TERTIARY = "tertiary"
+    val entries = listOf(DEFAULT, PRIMARY, SECONDARY, TERTIARY)
+}
+
+@Entity(tableName = "folders")
+data class Folder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val sortOrder: Int = 0,
+    val isSystemPreset: Boolean = false
+)
+
+@Entity(tableName = "record_fields")
+data class RecordField(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val recordId: Long,
+    val fieldKey: String,
+    val fieldValue: String,
+    val sensitive: Boolean = false,
+    val sortOrder: Int = 0
 )
 
 @Dao
@@ -67,8 +71,8 @@ interface RecordDao {
     @Query("SELECT * FROM records ORDER BY pinned DESC, favorite DESC, updatedAt DESC")
     fun observeAll(): Flow<List<Record>>
 
-    @Query("SELECT * FROM records WHERE dueAt IS NOT NULL AND reminderCompleted = 0 ORDER BY dueAt ASC")
-    fun observePendingReminders(): Flow<List<Record>>
+    @Query("SELECT * FROM records WHERE id = :id")
+    fun observe(id: Long): Flow<Record?>
 
     @Query("SELECT * FROM records WHERE id = :id")
     suspend fun get(id: Long): Record?
@@ -81,81 +85,117 @@ interface RecordDao {
 
     @Delete
     suspend fun delete(record: Record)
+
+    @Query("DELETE FROM record_fields WHERE recordId = :recordId")
+    suspend fun deleteFields(recordId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFields(fields: List<RecordField>)
+
+    @Query("SELECT * FROM record_fields WHERE recordId = :recordId ORDER BY sortOrder, id")
+    fun observeFields(recordId: Long): Flow<List<RecordField>>
+
+    @Transaction
+    suspend fun saveWithFields(record: Record, fields: List<RecordField>): Record {
+        val recordId = if (record.id == 0L) insert(record) else {
+            update(record)
+            record.id
+        }
+        deleteFields(recordId)
+        if (fields.isNotEmpty()) {
+            insertFields(fields.mapIndexed { index, field ->
+                field.copy(id = 0, recordId = recordId, sortOrder = index)
+            })
+        }
+        return record.copy(id = recordId)
+    }
 }
 
-@Database(entities = [Record::class], version = 3, exportSchema = false)
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM folders ORDER BY sortOrder, id")
+    fun observeAll(): Flow<List<Folder>>
+
+    @Insert
+    suspend fun insert(folder: Folder): Long
+
+    @Update
+    suspend fun update(folder: Folder)
+
+    @Query("UPDATE records SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun moveRecordsToUncategorized(folderId: Long)
+
+    @Query("DELETE FROM folders WHERE id = :folderId")
+    suspend fun deleteById(folderId: Long)
+
+    @Transaction
+    suspend fun deleteAndUncategorize(folderId: Long) {
+        moveRecordsToUncategorized(folderId)
+        deleteById(folderId)
+    }
+}
+
+@Database(entities = [Record::class, Folder::class, RecordField::class], version = 4, exportSchema = false)
 abstract class RecordDatabase : RoomDatabase() {
     abstract fun recordDao(): RecordDao
+    abstract fun folderDao(): FolderDao
 
     companion object {
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                RecordType.entries.forEach { type ->
-                    val legacyLabel = when (type) {
-                        RecordType.ACCOUNT_PASSWORD -> LegacyAccountPassword
-                        RecordType.BANK_CARD -> LegacyBankCard
-                        RecordType.PHONE_CARD -> LegacyPhoneCard
-                        RecordType.SUBSCRIPTION -> LegacySubscription
-                        RecordType.SERVER -> LegacyServer
-                        RecordType.NOTE -> LegacyNote
-                    }
-                    db.execSQL(
-                        "UPDATE records SET type = ? WHERE type = ?",
-                        arrayOf(type.id, legacyLabel)
-                    )
-                }
+                db.execSQL("ALTER TABLE records ADD COLUMN folderId INTEGER")
+                db.execSQL("ALTER TABLE records ADD COLUMN imageUri TEXT")
+                db.execSQL("ALTER TABLE records ADD COLUMN isTodo INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE records ADD COLUMN todoCompleted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE records ADD COLUMN backgroundColorId TEXT NOT NULL DEFAULT 'default'")
+                db.execSQL("ALTER TABLE records ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE records SET createdAt = updatedAt WHERE createdAt = 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, sortOrder INTEGER NOT NULL, isSystemPreset INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS record_fields (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, recordId INTEGER NOT NULL, fieldKey TEXT NOT NULL, fieldValue TEXT NOT NULL, sensitive INTEGER NOT NULL, sortOrder INTEGER NOT NULL)")
+                insertDefaultFolders(db)
             }
         }
 
-        internal val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE records ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE records ADD COLUMN dueAt INTEGER")
-                db.execSQL(
-                    "ALTER TABLE records ADD COLUMN reminderEnabled INTEGER NOT NULL DEFAULT 0"
-                )
-                db.execSQL(
-                    "ALTER TABLE records ADD COLUMN reminderOffsetDays INTEGER NOT NULL DEFAULT 7"
-                )
-                db.execSQL(
-                    "ALTER TABLE records ADD COLUMN reminderCompleted INTEGER NOT NULL DEFAULT 0"
-                )
+        private fun insertDefaultFolders(db: SupportSQLiteDatabase) {
+            listOf("工作", "生活", "社交", "其他").forEachIndexed { index, name ->
+                db.execSQL("INSERT INTO folders (name, sortOrder, isSystemPreset) VALUES (?, ?, 1)", arrayOf(name, index))
             }
         }
 
-        @Volatile
-        private var instance: RecordDatabase? = null
+        @Volatile private var instance: RecordDatabase? = null
 
         fun get(context: Context): RecordDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context, RecordDatabase::class.java, "records.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_3_4)
+                .addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultFolders(db)
+                })
                 .build()
                 .also { instance = it }
         }
     }
 }
 
-fun parseReminderOffset(value: String): Int? = value.trim().toIntOrNull()?.takeIf { it >= 0 }
+class RecordRepository(
+    private val recordDao: RecordDao,
+    private val folderDao: FolderDao
+) {
+    val records: Flow<List<Record>> = recordDao.observeAll()
+    val folders: Flow<List<Folder>> = folderDao.observeAll()
 
-class RecordRepository(private val dao: RecordDao) {
-    val records: Flow<List<Record>> = dao.observeAll()
-    val pendingReminders: Flow<List<Record>> = dao.observePendingReminders()
+    fun record(id: Long): Flow<Record?> = recordDao.observe(id)
+    fun fields(id: Long): Flow<List<RecordField>> = recordDao.observeFields(id)
 
-    suspend fun save(record: Record): Record {
-        val normalized = record.copy(
-            reminderOffsetDays = record.reminderOffsetDays.coerceAtLeast(0),
-            reminderEnabled = record.reminderEnabled && record.dueAt != null
-        )
-        val id = if (normalized.id == 0L) {
-            dao.insert(normalized)
-        } else {
-            dao.update(normalized)
-            normalized.id
-        }
-        return normalized.copy(id = id)
-    }
+    suspend fun save(record: Record, fields: List<RecordField>): Record = recordDao.saveWithFields(
+        record.copy(
+            reminderEnabled = record.reminderEnabled && record.dueAt != null,
+            reminderOffsetDays = record.reminderOffsetDays.takeIf { it in setOf(0, 3, 7, 30) } ?: 0
+        ),
+        fields
+    )
 
-    suspend fun delete(record: Record) = dao.delete(record)
-
-    suspend fun get(id: Long): Record? = dao.get(id)
+    suspend fun delete(record: Record) = recordDao.delete(record)
+    suspend fun addFolder(name: String, order: Int) = folderDao.insert(Folder(name = name.trim(), sortOrder = order))
+    suspend fun renameFolder(folder: Folder, name: String) = folderDao.update(folder.copy(name = name.trim()))
+    suspend fun deleteFolder(folderId: Long) = folderDao.deleteAndUncategorize(folderId)
 }

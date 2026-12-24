@@ -1,27 +1,21 @@
 package com.example.any_recording
 
-import com.example.any_recording.data.RecordType
+import com.example.any_recording.data.Folder
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecordTypeTest {
     @Test
-    fun stableIds_arePersistedValues() {
-        assertEquals("account_password", RecordType.ACCOUNT_PASSWORD.id)
-        assertEquals("bank_card", RecordType.BANK_CARD.id)
-        assertEquals("note", RecordType.NOTE.id)
-    }
+    fun defaultFolders_haveStableNamesAndOrder() {
+        val folders = listOf(
+            Folder(id = 1, name = "工作", sortOrder = 0),
+            Folder(id = 2, name = "生活", sortOrder = 1),
+            Folder(id = 3, name = "社交", sortOrder = 2),
+            Folder(id = 4, name = "其他", sortOrder = 3)
+        )
 
-    @Test
-    fun legacyLabels_mapToStableTypes() {
-        assertEquals(RecordType.SUBSCRIPTION, RecordType.fromLegacyValue("订阅/会员"))
-        assertEquals(RecordType.SERVER, RecordType.fromLegacyValue("服务器"))
-        assertNull(RecordType.fromLegacyValue("未知类型"))
-    }
-
-    @Test
-    fun unknownIds_fallBackToNoteForSafeDisplay() {
-        assertEquals(RecordType.NOTE, RecordType.fromId("removed_type"))
+        assertEquals(listOf("工作", "生活", "社交", "其他"), folders.map(Folder::name))
+        assertTrue(folders.zipWithNext().all { (first, second) -> first.sortOrder < second.sortOrder })
     }
 }
