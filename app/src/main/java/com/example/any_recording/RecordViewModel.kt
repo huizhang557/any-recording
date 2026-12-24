@@ -3,6 +3,8 @@ package com.example.any_recording
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.any_recording.data.BackupImportMode
+import com.example.any_recording.data.BackupSnapshot
 import com.example.any_recording.data.Folder
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordDatabase
@@ -26,7 +28,7 @@ sealed interface RecordOperationState {
 
 class RecordViewModel(app: Application) : AndroidViewModel(app) {
     private val database = RecordDatabase.get(app)
-    private val repository = RecordRepository(database.recordDao(), database.folderDao())
+    private val repository = RecordRepository(database)
     private val filter = MutableStateFlow(RecordFilter())
     val currentFilter: StateFlow<RecordFilter> = filter.asStateFlow()
     val folders = repository.folders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -46,12 +48,22 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun updateFilter(transform: (RecordFilter) -> RecordFilter) { filter.value = transform(filter.value) }
 
     fun save(record: Record, fields: List<RecordField> = emptyList(), onSuccess: (() -> Unit)? = null) = runOperation {
-        repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields)
+        val savedRecord = repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields)
+        ReminderScheduler.sync(getApplication(), savedRecord)
         onSuccess?.invoke()
     }
 
-    fun delete(record: Record) = runOperation { repository.delete(record) }
-    fun toggleTodo(record: Record) = save(record.copy(todoCompleted = !record.todoCompleted))
+    fun delete(record: Record) = runOperation {
+        ReminderScheduler.cancel(getApplication(), record.id)
+        repository.delete(record)
+    }
+
+    fun toggleTodo(record: Record) = save(
+        record.copy(
+            todoCompleted = !record.todoCompleted,
+            reminderCompleted = if (!record.todoCompleted) true else record.reminderCompleted
+        )
+    )
     fun addFolder(name: String) = runOperation {
         if (name.isBlank()) error("文件夹名称不能为空")
         repository.addFolder(name, folders.value.size)
@@ -61,7 +73,18 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         repository.renameFolder(folder, name)
     }
     fun deleteFolder(folder: Folder) = runOperation { repository.deleteFolder(folder.id) }
+    fun exportBackup(output: java.io.OutputStream, password: CharArray, onSuccess: (() -> Unit)? = null) = runOperation {
+        com.example.any_recording.data.EncryptedBackupCodec.write(output, com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot()), password)
+        onSuccess?.invoke()
+    }
+    suspend fun backupSnapshot(): BackupSnapshot = repository.snapshot()
+    fun importBackup(snapshot: BackupSnapshot, mode: BackupImportMode, onSuccess: (() -> Unit)? = null) = runOperation {
+        val imported = repository.import(snapshot, mode)
+        imported.forEach { ReminderScheduler.sync(getApplication(), it) }
+        onSuccess?.invoke()
+    }
     fun clearOperationError() { _operationState.value = RecordOperationState.Idle }
+    fun reportError(message: String) { _operationState.value = RecordOperationState.Error(message) }
 
     private fun runOperation(block: suspend () -> Unit) {
         if (_operationState.value == RecordOperationState.InProgress) return

@@ -1,11 +1,16 @@
 package com.example.any_recording.ui.home
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
@@ -22,11 +27,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.any_recording.BuildConfig
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onFolders: () -> Unit,
+    onBackup: () -> Unit,
+    onAbout: () -> Unit,
     onNavigateToNotes: () -> Unit,
     onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit
@@ -52,8 +60,9 @@ fun SettingsScreen(
         ) {
             SettingsSectionTitle("整理")
             SettingsNavigationCard(onClick = onFolders)
+            SettingsBackupCard(onClick = onBackup)
             SettingsSectionTitle("应用信息")
-            SettingsInformationCard()
+            SettingsInformationCard(onAbout = onAbout)
         }
     }
 }
@@ -93,7 +102,14 @@ private fun SettingsNavigationCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingsInformationCard() {
+private fun SettingsBackupCard(onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        ListItem(headlineContent = { Text("备份与恢复") }, supportingContent = { Text("创建加密本地备份或恢复备份文件") }, leadingContent = { Icon(Icons.Default.Backup, "备份与恢复") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开备份与恢复") })
+    }
+}
+
+@Composable
+private fun SettingsInformationCard(onAbout: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -114,14 +130,23 @@ private fun SettingsInformationCard() {
                 }
             )
             ListItem(
-                headlineContent = { Text("版本") },
-                supportingContent = { Text("1.0.0") },
+                headlineContent = { Text("关于") },
+                supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") },
                 leadingContent = {
                     Icon(
                         imageVector = Icons.Default.Info,
-                        contentDescription = "版本信息"
+                        contentDescription = "关于随手记"
                     )
-                }
+                },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "打开关于"
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onAbout)
             )
         }
     }
