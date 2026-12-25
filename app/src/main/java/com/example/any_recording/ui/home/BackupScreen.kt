@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -43,7 +46,10 @@ fun BackupScreen(
     var importPassword by rememberSaveable { mutableStateOf("") }
     var importMode by rememberSaveable { mutableStateOf<BackupImportMode?>(null) }
     Scaffold(topBar = { TopAppBar(title = { Text("备份与恢复") }, navigationIcon = { TextButton(onClick = onBack) { Text("返回") } }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             Text("导出的图片仅包含 URI 元数据，不会打包图片文件；导入到其他设备后图片可能不可用。")
             Text("导出备份")
             ExportModeOption(
@@ -70,7 +76,10 @@ fun BackupScreen(
             }
             Text("恢复备份")
             PasswordField("加密备份密码（JSON 备份无需填写）", importPassword) { importPassword = it }
-            Button(onClick = { onOpenBackup(importPassword.takeIf { it.isNotEmpty() }) }) { Text("选择备份文件") }
+            OutlinedButton(
+                onClick = { onOpenBackup(importPassword.takeIf { it.isNotEmpty() }) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("选择备份文件") }
             preview?.let { snapshot ->
                 val summary = snapshot.summary
                 Text("已读取：${summary.recordCount} 条记录、${summary.folderCount} 个文件夹、${summary.fieldCount} 个自定义字段。")

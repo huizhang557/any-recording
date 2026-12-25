@@ -1,12 +1,17 @@
 package com.example.any_recording.ui.home
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
+
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Folder
@@ -15,15 +20,16 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.BuildConfig
 import com.example.any_recording.data.BrowserPreferences
@@ -48,7 +56,11 @@ fun SettingsScreen(
     onNavigateToNotes: () -> Unit,
     onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit,
-    onNavigateToBrowser: () -> Unit
+    onNavigateToBrowser: () -> Unit,
+    favoriteColor: String,
+    pinnedColor: String,
+    onFavoriteColorChange: (String) -> Unit,
+    onPinnedColorChange: (String) -> Unit
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置") }) },
@@ -73,6 +85,8 @@ fun SettingsScreen(
             SettingsBackupCard(onClick = onBackup)
             SettingsSectionTitle("可选浏览器")
             BrowserSettingsCard(browserSettings, onBrowserSettingsChange, onOpenBrowser)
+            SettingsSectionTitle("便签外观")
+            RecordStateColorsCard(favoriteColor, pinnedColor, onFavoriteColorChange, onPinnedColorChange)
             SettingsSectionTitle("应用信息")
             SettingsInformationCard(onAbout = onAbout)
         }
@@ -100,13 +114,63 @@ private fun BrowserSettingsCard(settings: BrowserSettings, onSettingsChange: (Br
                 isError = url.isNotBlank() && !validUrl,
                 singleLine = true
             )
-            TextButton(
-                onClick = { onSettingsChange(BrowserSettings(settings.enabled, url.trim())) },
-                enabled = validUrl
-            ) { Text("保存网址") }
-            if (settings.enabled) {
-                TextButton(onClick = onOpenBrowser) { Text("打开浏览器") }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onSettingsChange(BrowserSettings(settings.enabled, url.trim())) },
+                    enabled = validUrl,
+                    shape = RoundedCornerShape(20.dp)
+                ) { Text("保存网址") }
+                if (settings.enabled) {
+                    Button(onClick = onOpenBrowser, shape = RoundedCornerShape(20.dp)) { Text("打开浏览器") }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun RecordStateColorsCard(
+    favoriteColor: String,
+    pinnedColor: String,
+    onFavoriteColorChange: (String) -> Unit,
+    onPinnedColorChange: (String) -> Unit
+) {
+    var favoriteText by rememberSaveable(favoriteColor) { mutableStateOf(favoriteColor) }
+    var pinnedText by rememberSaveable(pinnedColor) { mutableStateOf(pinnedColor) }
+    val favoriteValid = com.example.any_recording.ui.theme.isValidCustomBackgroundColor(favoriteText)
+    val pinnedValid = com.example.any_recording.ui.theme.isValidCustomBackgroundColor(pinnedText)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = favoriteText,
+                onValueChange = { favoriteText = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("收藏便签背景色") },
+                supportingText = { Text("输入 HEX 色值，例如 #FFF0BF") },
+                isError = favoriteText.isNotBlank() && !favoriteValid,
+                singleLine = true
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (favoriteValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(favoriteText)) else MaterialTheme.colorScheme.surfaceVariant))
+                OutlinedButton(onClick = { onFavoriteColorChange(favoriteText.trim().uppercase()) }, enabled = favoriteValid, shape = RoundedCornerShape(20.dp)) { Text("保存收藏色") }
+            }
+            OutlinedTextField(
+                value = pinnedText,
+                onValueChange = { pinnedText = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("置顶便签背景色") },
+                supportingText = { Text("输入 HEX 色值，例如 #D7E8FF") },
+                isError = pinnedText.isNotBlank() && !pinnedValid,
+                singleLine = true
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (pinnedValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(pinnedText)) else MaterialTheme.colorScheme.surfaceVariant))
+                OutlinedButton(onClick = { onPinnedColorChange(pinnedText.trim().uppercase()) }, enabled = pinnedValid, shape = RoundedCornerShape(20.dp)) { Text("保存置顶色") }
+            }
+            Text("置顶颜色优先于收藏颜色；均未启用时使用便签自身颜色。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -132,10 +196,14 @@ private fun SettingsBackupCard(onClick: () -> Unit) {
 
 @Composable
 private fun SettingsInformationCard(onAbout: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(
+        onClick = onAbout,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column {
             ListItem(headlineContent = { Text("本机存储与隐私") }, supportingContent = { Text("便签仅保存在本机；不提供云同步、广告、统计或第三方上传。") }, leadingContent = { Icon(Icons.Default.Lock, "本机存储与隐私") })
-            ListItem(headlineContent = { Text("关于") }, supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") }, leadingContent = { Icon(Icons.Default.Info, "关于随手记") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开关于") }, modifier = Modifier.fillMaxWidth().clickable(onClick = onAbout))
+            ListItem(headlineContent = { Text("关于") }, supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") }, leadingContent = { Icon(Icons.Default.Info, "关于随手记") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开关于") })
         }
     }
 }

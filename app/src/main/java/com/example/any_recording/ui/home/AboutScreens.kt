@@ -28,6 +28,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -110,11 +115,38 @@ fun PrivacyScreen(onBack: () -> Unit) {
 
 @Composable
 fun ChangelogScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var feed by remember { mutableStateOf<ReleaseFeed?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        feed = GitHubReleases.load(context)
+        loading = false
+    }
     InformationScreenScaffold(title = "更新日志", onBack = onBack) { modifier ->
         Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ChangelogEntry("当前开发版本", "当前版本用于持续开发与验证；未完成或计划中的功能不代表已发布。")
-            ChangelogEntry("v1.1.0", "新增本地加密备份与恢复、可选的本地到期提醒，以及便签图片 URI 附件支持。")
-            ChangelogEntry("v1.0.0", "首个版本：提供本机便签记录、分类整理、收藏、待办和基础搜索筛选。")
+            if (loading) Text("正在从 GitHub 获取更新日志…", style = MaterialTheme.typography.bodyMedium)
+            feed?.error?.let { error ->
+                Text(
+                    if (feed?.fromCache == true) "网络获取失败，当前显示缓存内容：$error" else "无法获取 GitHub 更新日志：$error",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            val releases = feed?.releases.orEmpty()
+            if (!loading && releases.isEmpty()) {
+                Text("GitHub 暂无已发布的 Release。", style = MaterialTheme.typography.bodyMedium)
+            }
+            releases.forEach { release ->
+                ChangelogEntry(release.name, release.body.ifBlank { "此 Release 未填写说明。" })
+                Text(
+                    "在 GitHub 查看此版本",
+                    modifier = Modifier.clickable {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) }
+                    },
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
     }
 }

@@ -16,7 +16,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -57,9 +58,9 @@ import com.example.any_recording.ui.home.formatRecordDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteDetailScreen(record: Record, fields: List<RecordField>, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+fun NoteDetailScreen(record: Record, fields: List<RecordField>, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onTogglePinned: () -> Unit) {
     val visibleFields = remember { mutableStateMapOf<Long, Boolean>() }
-    Scaffold(topBar = { TopAppBar(title = { Text("便签详情") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }, actions = { IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }; IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") } }) }) { paddingValues ->
+    Scaffold(topBar = { TopAppBar(title = { Text("便签详情") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }, actions = { IconButton(onClick = onTogglePinned) { Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }; IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") } }) }) { paddingValues ->
         Column(Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NoteContentCard(record); NoteMetadataCard(record); if (fields.isNotEmpty()) CustomFieldsCard(fields, visibleFields)
         }

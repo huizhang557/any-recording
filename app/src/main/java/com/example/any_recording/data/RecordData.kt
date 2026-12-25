@@ -55,6 +55,8 @@ interface RecordDao {
     @Query("SELECT * FROM records WHERE id = :id") suspend fun get(id: Long): Record?
     @Query("SELECT * FROM records") suspend fun getAll(): List<Record>
     @Query("SELECT * FROM records WHERE exportId = :exportId LIMIT 1") suspend fun getByExportId(exportId: String): Record?
+    @Query("SELECT * FROM records WHERE pinned = 1 ORDER BY updatedAt ASC") suspend fun getPinnedOldestFirst(): List<Record>
+    @Query("UPDATE records SET pinned = 0 WHERE id = :recordId") suspend fun unpin(recordId: Long)
     @Insert suspend fun insert(record: Record): Long
     @Update suspend fun update(record: Record)
     @Delete suspend fun delete(record: Record)
@@ -129,6 +131,7 @@ class RecordRepository(private val database: RecordDatabase) {
     suspend fun save(record: Record, fields: List<RecordField>? = null): Record {
         val normalizedRecord = record.copy(
             note = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note).plainText(),
+            updatedAt = System.currentTimeMillis(),
             reminderEnabled = record.reminderEnabled && record.dueAt != null,
             reminderOffsetDays = record.reminderOffsetDays.takeIf { it in setOf(0, 3, 7, 30) } ?: 0
         )
@@ -139,6 +142,17 @@ class RecordRepository(private val database: RecordDatabase) {
         } else {
             recordDao.saveWithFields(normalizedRecord, fields)
         }
+    }
+    suspend fun setPinned(recordId: Long, pinned: Boolean) = database.withTransaction {
+        val current = recordDao.get(recordId) ?: return@withTransaction
+        if (pinned) {
+            val pinnedRecords = recordDao.getPinnedOldestFirst()
+            val oldestPinnedId = PinnedNotesPolicy.oldestPinnedRecordId(pinnedRecords)
+            if (!current.pinned && pinnedRecords.size >= MAX_PINNED_RECORDS && oldestPinnedId != null) {
+                recordDao.unpin(oldestPinnedId)
+            }
+        }
+        recordDao.update(current.copy(pinned = pinned, updatedAt = System.currentTimeMillis()))
     }
     suspend fun delete(record: Record) = recordDao.delete(record)
     suspend fun addFolder(name: String, order: Int, password: String? = null): Long {
@@ -160,6 +174,9 @@ class RecordRepository(private val database: RecordDatabase) {
         )
     }
     suspend fun renameFolder(folder: Folder, name: String) = folderDao.update(folder.copy(name = name.trim()))
+    suspend fun reorderFolders(folders: List<Folder>) = database.withTransaction {
+        folders.forEachIndexed { index, folder -> folderDao.update(folder.copy(sortOrder = index)) }
+    }
     suspend fun updateFolder(folder: Folder) = folderDao.update(folder)
     suspend fun updateFolderLock(folderId: Long, locked: Boolean, salt: String?, verifier: String?) { folderDao.getAll().firstOrNull { it.id == folderId }?.let { folderDao.update(it.copy(locked = locked, passwordSalt = salt, passwordVerifier = verifier)) } }
     suspend fun deleteFolder(folderId: Long) = folderDao.deleteAndUncategorize(folderId)

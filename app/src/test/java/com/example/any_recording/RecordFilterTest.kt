@@ -17,4 +17,13 @@ class RecordFilterTest {
         val records = listOf(Record(id = 1, title = "A"), Record(id = 2, title = "B", folderId = 5))
         assertTrue(RecordFilter(uncategorizedOnly = true).apply(records).all { it.folderId == null })
     }
+
+    @Test fun defaultSortShowsMostRecentlyUpdatedRecordFirst() {
+        val records = listOf(
+            Record(id = 1, title = "Older", updatedAt = 100L),
+            Record(id = 2, title = "Newer", updatedAt = 200L)
+        )
+
+        assertEquals(listOf(2L, 1L), RecordFilter().apply(records).map { it.id })
+    }
 }

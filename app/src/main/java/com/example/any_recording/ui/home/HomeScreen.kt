@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PushPin
+
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -84,14 +86,18 @@ fun HomeScreen(
     records: List<Record>, folders: List<Folder>, filter: RecordFilter,
     onFilterChange: (RecordFilter) -> Unit, onAdd: () -> Unit, onFolders: () -> Unit,
     onDetail: (Record) -> Unit, onToggleFavorite: (Record) -> Unit,
+    onTogglePinned: (Record) -> Unit = {},
     isRecordAccessible: (Record) -> Boolean = { true }, onUnlockRequest: (Record) -> Unit = {},
+    isRecordLockUnlocked: (Record) -> Boolean = { true },
     onFolderUnlockRequest: (Folder) -> Unit = {},
     onNavigateToNotes: () -> Unit, onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit, onNavigateToSettings: () -> Unit,
     browserEnabled: Boolean = false, onNavigateToBrowser: () -> Unit = {},
     gridMode: Boolean = false, onGridModeChange: (Boolean) -> Unit = {},
     onBatchDelete: (List<Record>) -> Unit = {}, onReminderSettings: () -> Unit = {},
-    isFavoritesScreen: Boolean = false
+    isFavoritesScreen: Boolean = false,
+    favoriteBackgroundColor: String? = null,
+    pinnedBackgroundColor: String? = null
 ) {
     var searchVisible by remember(isFavoritesScreen) { mutableStateOf(filter.query.isNotBlank()) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -159,7 +165,7 @@ fun HomeScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { record ->
                                 Box(Modifier.weight(1f)) {
-                                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, true, selectionMode, record.id in selected, isRecordAccessible(record), { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { toggleSelection(selected, record.id) })
+                                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
                                 }
                             }
                             if (row.size == 1) Box(Modifier.weight(1f))
@@ -167,7 +173,7 @@ fun HomeScreen(
                     }
                 } else {
                     items(records, key = { it.id }) { record ->
-                        RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, false, selectionMode, record.id in selected, isRecordAccessible(record), { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { toggleSelection(selected, record.id) })
+                        RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
                     }
                 }
             }
@@ -194,8 +200,8 @@ private fun FolderFilterRow(folders: List<Folder>, filter: RecordFilter, onFilte
 }
 
 @Composable
-private fun RecordCard(record: Record, folderName: String?, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, onClick: () -> Unit, onToggleFavorite: () -> Unit, onSelect: () -> Unit) {
-    Card(onClick = if (selectionMode && accessible) onSelect else onClick, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))) {
+private fun RecordCard(record: Record, folderName: String?, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit) {
+    Card(onClick = if (selectionMode && accessible) onSelect else onClick, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(cardBackgroundColor))) {
         Column {
             if (accessible && grid && record.imageUri != null) SafeImagePreview(record.imageUri, Modifier.fillMaxWidth().height(130.dp))
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -203,14 +209,27 @@ private fun RecordCard(record: Record, folderName: String?, grid: Boolean, selec
                     if (selectionMode && accessible) Checkbox(selected, { onSelect() })
                     if (accessible) {
                         Column(Modifier.weight(1f)) {
-                            Text(record.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(record.title.ifBlank { "无标题便签" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (showRecordLockIcon) Icon(Icons.Default.Lock, "便签已加锁", tint = MaterialTheme.colorScheme.primary)
+                            }
                             if (record.note.isNotBlank()) Text(record.note, maxLines = if (grid) 3 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (!selectionMode) IconButton(onClick = onToggleFavorite) { Icon(if (record.favorite) Icons.Default.Star else Icons.Default.StarBorder, if (record.favorite) "取消收藏此便签" else "收藏此便签", tint = if (record.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (!selectionMode) {
+                            IconButton(onClick = onTogglePinned) {
+                                Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = onToggleFavorite) { Icon(if (record.favorite) Icons.Default.Star else Icons.Default.StarBorder, if (record.favorite) "取消收藏此便签" else "收藏此便签", tint = if (record.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
                         if (!grid && !selectionMode) Icon(Icons.Default.ChevronRight, "查看便签详情", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        Icon(Icons.Default.Lock, "便签已锁定", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("已锁定", Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(record.title.ifBlank { "无标题便签" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (showRecordLockIcon) Icon(Icons.Default.Lock, "便签已加锁", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Text("正文和图片已隐藏", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 if (accessible) {
@@ -240,7 +259,7 @@ fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier) {
     else Box(modifier, contentAlignment = Alignment.Center) { Text("图片暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
-fun formatRecordDate(timestamp: Long): String = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.ROOT).format(Date(timestamp))
+fun formatRecordDate(timestamp: Long): String = SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.ROOT).format(Date(timestamp))
 
 @Composable
 private fun EmptyNotesState(modifier: Modifier = Modifier, onAdd: () -> Unit, isFavoritesScreen: Boolean) {

@@ -11,6 +11,7 @@ import com.example.any_recording.data.RecordDatabase
 import com.example.any_recording.data.RecordField
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.data.RecordRepository
+import com.example.any_recording.data.MAX_PINNED_RECORDS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,10 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         onSuccess?.invoke()
     }
 
+    fun togglePinned(record: Record) = runOperation {
+        repository.setPinned(record.id, !record.pinned)
+    }
+    fun pinnedLimit() = MAX_PINNED_RECORDS
     fun delete(record: Record) = runOperation {
         ReminderScheduler.cancel(getApplication(), record.id)
         repository.delete(record)
@@ -80,6 +85,19 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         if (name.isBlank()) error("文件夹名称不能为空")
         repository.renameFolder(folder, name)
     }
+    fun saveFolderSettings(folder: Folder, name: String, locked: Boolean, password: String?) = runOperation {
+        if (name.isBlank()) error("文件夹名称不能为空")
+        val activePassword = password?.takeIf { it.isNotBlank() }
+        val salt = activePassword?.let { com.example.any_recording.data.AccessLock.salt() }
+        val verifier = if (activePassword != null && salt != null) {
+            com.example.any_recording.data.AccessLock.verifier(activePassword.toCharArray(), salt)
+        } else {
+            folder.passwordVerifier.takeIf { locked }
+        }
+        val passwordSalt = if (activePassword != null) salt else folder.passwordSalt.takeIf { locked }
+        repository.updateFolder(folder.copy(name = name.trim(), locked = locked, passwordSalt = passwordSalt, passwordVerifier = verifier))
+    }
+    fun reorderFolders(folders: List<Folder>) = runOperation { repository.reorderFolders(folders) }
     fun deleteFolder(folder: Folder) = runOperation { repository.deleteFolder(folder.id) }
     fun setRecordPassword(record: Record, password: String?) {
         val activePassword = password?.takeIf { it.isNotBlank() }

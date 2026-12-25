@@ -80,10 +80,12 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
     var lockEnabled by remember(initial.id) { mutableStateOf(initial.locked) }
     var lockPassword by remember(initial.id) { mutableStateOf("") }
     var lockConfirmation by remember(initial.id) { mutableStateOf("") }
+    var lockValidationError by remember(initial.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    val valid = (record.title.isNotBlank() || document.plainText().isNotBlank()) &&
-        (!lockEnabled || (initial.locked && lockPassword.isBlank()) ||
-            (lockPassword.length >= 4 && lockPassword == lockConfirmation))
+    val hasNoteContent = record.title.isNotBlank() || document.plainText().isNotBlank()
+    val lockPasswordValid = !lockEnabled ||
+        (initial.locked && lockPassword.isBlank()) ||
+        (lockPassword.length >= 4 && lockPassword == lockConfirmation)
 
     LaunchedEffect(selectedImageUri) { selectedImageUri?.let { record = record.copy(imageUri = it); recordEdited = true } }
     LaunchedEffect(initial) { if (!recordEdited) { record = initial; document = RichTextJsonCodec.decodeOrPlainText(initial.richTextJson, initial.note) } }
@@ -96,6 +98,11 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
 
     fun updateRecord(updated: Record) { recordEdited = true; record = updated }
     fun saveRecord() {
+        if (!hasNoteContent || !lockPasswordValid || fields.any { it.key.isBlank() }) {
+            lockValidationError = lockEnabled && !lockPasswordValid
+            return
+        }
+        lockValidationError = false
         val safeDocument = document.normalized()
         val lockedRecord = when {
             !lockEnabled -> record.copy(locked = false, passwordSalt = null, passwordVerifier = null)
@@ -118,7 +125,7 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
         }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), true).show() }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(if (record.id == 0L) "新建便签" else "编辑便签") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回上一页") } }, actions = { IconButton(onClick = ::saveRecord, enabled = valid && fields.all { it.key.isNotBlank() }) { Icon(Icons.Default.Save, "保存便签") } }) }) { paddingValues ->
+    Scaffold(topBar = { TopAppBar(title = { Text(if (record.id == 0L) "新建便签" else "编辑便签") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回上一页") } }, actions = { IconButton(onClick = ::saveRecord, enabled = hasNoteContent && fields.all { it.key.isNotBlank() }) { Icon(Icons.Default.Save, "保存便签") } }) }) { paddingValues ->
         Column(Modifier.padding(paddingValues).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorSectionCard("内容") {
                 OutlinedTextField(record.title, { updateRecord(record.copy(title = it)) }, Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true)
@@ -132,8 +139,9 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
                 password = lockPassword,
                 onPasswordChange = { lockPassword = it },
                 confirmation = lockConfirmation,
-                onConfirmationChange = { lockConfirmation = it },
-                hasExistingLock = initial.locked
+                onConfirmationChange = { lockConfirmation = it; lockValidationError = false },
+                hasExistingLock = initial.locked,
+                validationError = lockValidationError
             )
             CustomFieldsSection(fields, { fieldsEdited = true; fields.add(EditableField("", "", false)) }, { index, field -> fieldsEdited = true; fields[index] = field }, { index -> fieldsEdited = true; fields.removeAt(index) })
         }
@@ -206,7 +214,8 @@ private fun AccessLockSection(
     onPasswordChange: (String) -> Unit,
     confirmation: String,
     onConfirmationChange: (String) -> Unit,
-    hasExistingLock: Boolean
+    hasExistingLock: Boolean,
+    validationError: Boolean
 ) {
     EditorSectionCard("访问锁") {
         CheckRow("启用访问锁", lockEnabled, onLockEnabledChange)
@@ -218,7 +227,9 @@ private fun AccessLockSection(
                 Modifier.fillMaxWidth(),
                 label = { Text(if (hasExistingLock) "新密码（留空保留原密码）" else "访问锁密码") },
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                singleLine = true
+                singleLine = true,
+                isError = validationError && password.length < 4,
+                supportingText = { if (validationError && password.length < 4) Text("访问锁密码至少需要 4 位") }
             )
             if (password.isNotBlank() || !hasExistingLock) {
                 OutlinedTextField(
@@ -228,7 +239,8 @@ private fun AccessLockSection(
                     label = { Text("确认密码") },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
-                    isError = password.isNotBlank() && password != confirmation
+                    isError = validationError && password != confirmation,
+                    supportingText = { if (validationError && password != confirmation) Text("两次输入的密码不一致") }
                 )
             }
         }

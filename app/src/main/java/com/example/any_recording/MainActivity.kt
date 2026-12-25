@@ -28,6 +28,8 @@ import com.example.any_recording.data.BrowserPreferences
 import com.example.any_recording.data.EncryptedBackupCodec
 import com.example.any_recording.data.Folder
 import com.example.any_recording.data.Record
+import com.example.any_recording.data.RecordAppearancePreferences
+
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.data.RecordSort
 import com.example.any_recording.ui.home.AboutScreen
@@ -98,6 +100,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     val context = LocalContext.current
     val browserPreferences = remember(context) { BrowserPreferences(context) }
     val browserSettings by browserPreferences.changes().collectAsStateWithLifecycle(browserPreferences.current())
+    val appearancePreferences = remember(context) { RecordAppearancePreferences(context) }
+    val appearanceSettings by appearancePreferences.changes().collectAsStateWithLifecycle(appearancePreferences.current())
     var pendingEncryptedImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var encryptedImportPassword by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
@@ -231,7 +235,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         pendingFolderUnlock = folder
                         afterFolderUnlock = { viewModel.updateFilter { current -> current.copy(folderId = folder.id, uncategorizedOnly = false) } }
                     }
-                }
+                },
+                appearanceSettings = appearanceSettings
             )
         }
         composable("favorites") {
@@ -246,7 +251,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         pendingFolderUnlock = folder
                         afterFolderUnlock = { viewModel.updateFilter { current -> current.copy(folderId = folder.id, uncategorizedOnly = false) } }
                     }
-                }
+                },
+                appearanceSettings = appearanceSettings
             )
         }
         composable("todo") {
@@ -277,7 +283,12 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onNavigateToNotes = { navController.navigateToTopLevel("home") },
                 onNavigateToFavorites = { navController.navigateToTopLevel("favorites") },
                 onNavigateToTodo = { navController.navigateToTopLevel("todo") },
-                onNavigateToBrowser = { navController.navigateToTopLevel("browser") }
+                onNavigateToBrowser = { navController.navigateToTopLevel("browser") },
+                favoriteColor = appearanceSettings.favoriteColor,
+                pinnedColor = appearanceSettings.pinnedColor,
+                onFavoriteColorChange = appearancePreferences::updateFavoriteColor,
+                onPinnedColorChange = appearancePreferences::updatePinnedColor
+
             )
         }
         composable("reminder-settings") {
@@ -315,14 +326,29 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onBack = { navController.popBackStack() }
             )
         }
-        composable("folders") { FolderScreen(folders, viewModel::addFolder, viewModel::renameFolder, viewModel::deleteFolder, viewModel::setFolderPassword) { navController.popBackStack() } }
+        composable("folders") {
+            FolderScreen(
+                folders = folders,
+                onAdd = viewModel::addFolder,
+                onSaveFolder = viewModel::saveFolderSettings,
+                onDelete = viewModel::deleteFolder,
+                onMove = { folder, targetIndex ->
+                    val reordered = folders.toMutableList().apply {
+                        remove(folder)
+                        add(targetIndex, folder)
+                    }
+                    viewModel.reorderFolders(reordered)
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
         composable("detail/{id}") { entry ->
             val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
             val record by viewModel.record(id).collectAsStateWithLifecycle(null)
             val fields by viewModel.fields(id).collectAsStateWithLifecycle(emptyList())
             record?.let { current ->
                 if (viewModel.isRecordAccessible(current)) {
-                    NoteDetailScreen(current, fields, { navController.popBackStack() }, { navController.navigate("edit/${current.id}") }, { pendingDelete = current })
+                    NoteDetailScreen(current, fields, { navController.popBackStack() }, { navController.navigate("edit/${current.id}") }, { pendingDelete = current }, { viewModel.togglePinned(current) })
                 } else {
                     LockedRecordPlaceholder(
                         onUnlock = { requestRecordAccess(current) {} },
@@ -367,7 +393,8 @@ private fun HomeRoute(
     navController: NavHostController,
     viewModel: RecordViewModel,
     onRecordUnlockRequest: (Record) -> Unit,
-    onFolderUnlockRequest: (Folder) -> Unit
+    onFolderUnlockRequest: (Folder) -> Unit,
+    appearanceSettings: com.example.any_recording.data.RecordAppearanceSettings
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("home_preferences", android.content.Context.MODE_PRIVATE) }
@@ -379,7 +406,9 @@ private fun HomeRoute(
         onFilterChange = { updated -> viewModel.updateFilter { updated.copy(favoritesOnly = isFavorites) } },
         onAdd = { navController.navigate("edit/0") }, onFolders = { navController.navigate("folders") }, onDetail = { navController.navigate("detail/${it.id}") },
         onToggleFavorite = { viewModel.save(it.copy(favorite = !it.favorite)) },
+        onTogglePinned = viewModel::togglePinned,
         isRecordAccessible = viewModel::isRecordAccessible,
+        isRecordLockUnlocked = viewModel::isRecordUnlocked,
         onUnlockRequest = onRecordUnlockRequest,
         onFolderUnlockRequest = onFolderUnlockRequest,
         onNavigateToNotes = { navController.navigateToTopLevel("home") },
@@ -389,7 +418,9 @@ private fun HomeRoute(
         onNavigateToBrowser = { navController.navigateToTopLevel("browser") },
         onBatchDelete = viewModel::delete,
         onReminderSettings = { navController.navigate("reminder-settings") },
-        isFavoritesScreen = isFavorites
+        isFavoritesScreen = isFavorites,
+        favoriteBackgroundColor = appearanceSettings.favoriteColor,
+        pinnedBackgroundColor = appearanceSettings.pinnedColor
     )
 }
 
