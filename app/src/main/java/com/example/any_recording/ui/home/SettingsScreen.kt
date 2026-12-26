@@ -9,18 +9,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.width
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -37,8 +40,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.BuildConfig
 import com.example.any_recording.data.BrowserPreferences
@@ -60,7 +63,11 @@ fun SettingsScreen(
     favoriteColor: String,
     pinnedColor: String,
     onFavoriteColorChange: (String) -> Unit,
-    onPinnedColorChange: (String) -> Unit
+    onPinnedColorChange: (String) -> Unit,
+    regularColor: String = "#FFF5F5F5",
+    onRegularColorChange: (String) -> Unit = {},
+    appBackgroundColor: String = "#FFFFFBFE",
+    onAppBackgroundColorChange: (String) -> Unit = {}
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置") }) },
@@ -77,7 +84,12 @@ fun SettingsScreen(
         }
     ) { paddingValues ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
+                .testTag("settings_content"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingsSectionTitle("整理")
@@ -85,8 +97,9 @@ fun SettingsScreen(
             SettingsBackupCard(onClick = onBackup)
             SettingsSectionTitle("可选浏览器")
             BrowserSettingsCard(browserSettings, onBrowserSettingsChange, onOpenBrowser)
+            AppBackgroundColorCard(appBackgroundColor, onAppBackgroundColorChange)
             SettingsSectionTitle("便签外观")
-            RecordStateColorsCard(favoriteColor, pinnedColor, onFavoriteColorChange, onPinnedColorChange)
+            RecordStateColorsCard(favoriteColor, pinnedColor, regularColor, onFavoriteColorChange, onPinnedColorChange, onRegularColorChange)
             SettingsSectionTitle("应用信息")
             SettingsInformationCard(onAbout = onAbout)
         }
@@ -97,14 +110,31 @@ fun SettingsScreen(
 private fun BrowserSettingsCard(settings: BrowserSettings, onSettingsChange: (BrowserSettings) -> Unit, onOpenBrowser: () -> Unit) {
     var url by rememberSaveable(settings.url) { mutableStateOf(settings.url) }
     val validUrl = BrowserPreferences.isValidUrl(url)
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("settings_browser_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(Modifier.padding(vertical = 4.dp)) {
-            ListItem(
-                headlineContent = { Text("应用内浏览器") },
-                supportingContent = { Text("仅加载您确认的 HTTP/HTTPS 地址") },
-                leadingContent = { Icon(Icons.Default.Language, "应用内浏览器") },
-                trailingContent = { Switch(checked = settings.enabled, onCheckedChange = { enabled -> if (!enabled || validUrl) onSettingsChange(BrowserSettings(enabled, url.trim())) }) }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("应用内浏览器", style = MaterialTheme.typography.bodyLarge)
+                    Text("仅加载您确认的 HTTP/HTTPS 地址", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(
+                    modifier = Modifier.width(56.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.CenterEnd
+                ) {
+                    Switch(
+                        checked = settings.enabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled || validUrl) onSettingsChange(BrowserSettings(enabled, url.trim()))
+                        }
+                    )
+                }
+            }
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
@@ -116,16 +146,58 @@ private fun BrowserSettingsCard(settings: BrowserSettings, onSettingsChange: (Br
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = { onSettingsChange(BrowserSettings(settings.enabled, url.trim())) },
-                    enabled = validUrl,
-                    shape = RoundedCornerShape(20.dp)
-                ) { Text("保存网址") }
-                if (settings.enabled) {
-                    Button(onClick = onOpenBrowser, shape = RoundedCornerShape(20.dp)) { Text("打开浏览器") }
+                OutlinedButton(onClick = { onSettingsChange(BrowserSettings(settings.enabled, url.trim())) }, enabled = validUrl, shape = RoundedCornerShape(20.dp)) { Text("保存网址") }
+                if (settings.enabled) Button(onClick = onOpenBrowser, shape = RoundedCornerShape(20.dp)) { Text("打开浏览器") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppBackgroundColorCard(currentColor: String, onColorChange: (String) -> Unit) {
+    var colorText by rememberSaveable(currentColor) { mutableStateOf(currentColor) }
+    val valid = com.example.any_recording.ui.theme.isValidCustomBackgroundColor(colorText)
+    val presets = listOf(
+        "蓝紫色" to "#FF7777CC",
+        "粉红色" to "#FFFFC0CB",
+        "青绿色" to "#FF7FCDBB",
+        "米白色" to "#FFFFF8E7"
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("app_background_color_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("主图背景色", style = MaterialTheme.typography.titleMedium)
+            Text("设置整个应用的页面背景色。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { (label, color) ->
+                    OutlinedButton(onClick = { colorText = color; onColorChange(color) }) { Text(label) }
                 }
+            }
+            OutlinedTextField(
+                value = colorText,
+                onValueChange = { colorText = it },
+                modifier = Modifier.fillMaxWidth().testTag("app_background_color_input"),
+                label = { Text("自定义背景色") },
+                supportingText = { Text("输入 HEX 色值，例如 #FFF8E7") },
+                isError = colorText.isNotBlank() && !valid,
+                singleLine = true
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(
+                        if (valid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(colorText)) else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                )
+                OutlinedButton(onClick = { onColorChange(colorText.trim().uppercase()) }, enabled = valid) { Text("保存主图背景色") }
             }
         }
     }
@@ -135,42 +207,98 @@ private fun BrowserSettingsCard(settings: BrowserSettings, onSettingsChange: (Br
 private fun RecordStateColorsCard(
     favoriteColor: String,
     pinnedColor: String,
+    regularColor: String,
     onFavoriteColorChange: (String) -> Unit,
-    onPinnedColorChange: (String) -> Unit
+    onPinnedColorChange: (String) -> Unit,
+    onRegularColorChange: (String) -> Unit
 ) {
     var favoriteText by rememberSaveable(favoriteColor) { mutableStateOf(favoriteColor) }
     var pinnedText by rememberSaveable(pinnedColor) { mutableStateOf(pinnedColor) }
+    var regularText by rememberSaveable(regularColor) { mutableStateOf(regularColor) }
     val favoriteValid = com.example.any_recording.ui.theme.isValidCustomBackgroundColor(favoriteText)
     val pinnedValid = com.example.any_recording.ui.theme.isValidCustomBackgroundColor(pinnedText)
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val regularValid = com.example.any_recording.ui.theme.isValidCustomBackgroundColor(regularText)
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("record_state_colors_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
                 value = favoriteText,
                 onValueChange = { favoriteText = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("favorite_color_input"),
                 label = { Text("收藏便签背景色") },
                 supportingText = { Text("输入 HEX 色值，例如 #FFF0BF") },
                 isError = favoriteText.isNotBlank() && !favoriteValid,
                 singleLine = true
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (favoriteValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(favoriteText)) else MaterialTheme.colorScheme.surfaceVariant))
-                OutlinedButton(onClick = { onFavoriteColorChange(favoriteText.trim().uppercase()) }, enabled = favoriteValid, shape = RoundedCornerShape(20.dp)) { Text("保存收藏色") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(
+                        if (favoriteValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(favoriteText)) else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                )
+                OutlinedButton(
+                    onClick = { onFavoriteColorChange(favoriteText.trim().uppercase()) },
+                    enabled = favoriteValid,
+                    shape = RoundedCornerShape(20.dp)
+                ) { Text("保存收藏色") }
             }
             OutlinedTextField(
                 value = pinnedText,
                 onValueChange = { pinnedText = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("pinned_color_input"),
                 label = { Text("置顶便签背景色") },
                 supportingText = { Text("输入 HEX 色值，例如 #D7E8FF") },
                 isError = pinnedText.isNotBlank() && !pinnedValid,
                 singleLine = true
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (pinnedValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(pinnedText)) else MaterialTheme.colorScheme.surfaceVariant))
-                OutlinedButton(onClick = { onPinnedColorChange(pinnedText.trim().uppercase()) }, enabled = pinnedValid, shape = RoundedCornerShape(20.dp)) { Text("保存置顶色") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(
+                        if (pinnedValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(pinnedText)) else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                )
+                OutlinedButton(
+                    onClick = { onPinnedColorChange(pinnedText.trim().uppercase()) },
+                    enabled = pinnedValid,
+                    shape = RoundedCornerShape(20.dp)
+                ) { Text("保存置顶色") }
             }
-            Text("置顶颜色优先于收藏颜色；均未启用时使用便签自身颜色。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(
+                value = regularText,
+                onValueChange = { regularText = it },
+                modifier = Modifier.fillMaxWidth().testTag("regular_color_input"),
+                label = { Text("普通便签背景色") },
+                supportingText = { Text("输入 HEX 色值，例如 #F5F5F5") },
+                isError = regularText.isNotBlank() && !regularValid,
+                singleLine = true
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(
+                        if (regularValid) androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(regularText)) else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                )
+                OutlinedButton(
+                    onClick = { onRegularColorChange(regularText.trim().uppercase()) },
+                    enabled = regularValid,
+                    shape = RoundedCornerShape(20.dp)
+                ) { Text("保存普通色") }
+            }
+            Text("置顶颜色优先于收藏颜色；普通颜色用于未置顶、未收藏的便签。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -182,14 +310,22 @@ private fun SettingsSectionTitle(title: String) {
 
 @Composable
 private fun SettingsNavigationCard(onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         ListItem(headlineContent = { Text("管理文件夹") }, supportingContent = { Text("创建、重命名或整理便签文件夹") }, leadingContent = { Icon(Icons.Default.Folder, "管理文件夹") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开文件夹管理") })
     }
 }
 
 @Composable
 private fun SettingsBackupCard(onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         ListItem(headlineContent = { Text("备份与恢复") }, supportingContent = { Text("创建加密或明文 JSON 本地备份，或恢复备份文件") }, leadingContent = { Icon(Icons.Default.Backup, "备份与恢复") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开备份与恢复") })
     }
 }
@@ -198,7 +334,7 @@ private fun SettingsBackupCard(onClick: () -> Unit) {
 private fun SettingsInformationCard(onAbout: () -> Unit) {
     Card(
         onClick = onAbout,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("settings_information_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column {

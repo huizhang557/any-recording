@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -45,7 +49,14 @@ fun BackupScreen(
     var exportConfirm by rememberSaveable { mutableStateOf("") }
     var importPassword by rememberSaveable { mutableStateOf("") }
     var importMode by rememberSaveable { mutableStateOf<BackupImportMode?>(null) }
-    Scaffold(topBar = { TopAppBar(title = { Text("备份与恢复") }, navigationIcon = { TextButton(onClick = onBack) { Text("返回") } }) }) { padding ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("备份与恢复") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }
+            )
+        }
+    ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -76,10 +87,9 @@ fun BackupScreen(
             }
             Text("恢复备份")
             PasswordField("加密备份密码（JSON 备份无需填写）", importPassword) { importPassword = it }
-            OutlinedButton(
-                onClick = { onOpenBackup(importPassword.takeIf { it.isNotEmpty() }) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("选择备份文件") }
+            OutlinedButton(onClick = { onOpenBackup(importPassword.takeIf { it.isNotEmpty() }) }, modifier = Modifier.fillMaxWidth()) {
+                Text("选择备份文件")
+            }
             preview?.let { snapshot ->
                 val summary = snapshot.summary
                 Text("已读取：${summary.recordCount} 条记录、${summary.folderCount} 个文件夹、${summary.fieldCount} 个自定义字段。")
@@ -91,7 +101,13 @@ fun BackupScreen(
     }
     importMode?.let { mode ->
         val replace = mode == BackupImportMode.REPLACE
-        AlertDialog(onDismissRequest = { importMode = null }, title = { Text(if (replace) "替换本地数据？" else "合并恢复？") }, text = { Text(if (replace) "本机现有记录、文件夹和自定义字段将被删除，且无法撤销。" else "会根据稳定标识合并；本地更新时间较新的同一记录将保留。") }, confirmButton = { TextButton(onClick = { onImport(mode); importMode = null }) { Text(if (replace) "确认替换" else "确认合并") } }, dismissButton = { TextButton(onClick = { importMode = null }) { Text("取消") } })
+        AlertDialog(
+            onDismissRequest = { importMode = null },
+            title = { Text(if (replace) "替换本地数据？" else "合并恢复？") },
+            text = { Text(if (replace) "本机现有记录、文件夹和自定义字段将被删除，且无法撤销。" else "会根据稳定标识合并；本地更新时间较新的同一记录将保留。") },
+            confirmButton = { TextButton(onClick = { onImport(mode); importMode = null }) { Text(if (replace) "确认替换" else "确认合并") } },
+            dismissButton = { TextButton(onClick = { importMode = null }) { Text("取消") } }
+        )
     }
 }
 

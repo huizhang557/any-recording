@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -43,40 +44,18 @@ import com.example.any_recording.BuildConfig
 private const val ProjectGitHubUrl = "https://github.com/huizhang557/any-recording"
 
 @Composable
-fun AboutScreen(
-    onBack: () -> Unit,
-    onLicenses: () -> Unit,
-    onPrivacy: () -> Unit,
-    onChangelog: () -> Unit
-) {
+fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, onPrivacy: () -> Unit, onChangelog: () -> Unit) {
     val context = LocalContext.current
     InformationScreenScaffold(title = "关于", onBack = onBack) { modifier ->
-        Column(
-            modifier = modifier.verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = "随手记应用图标"
-            )
+        Column(modifier = modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.Info, "随手记应用图标")
             Text("随手记", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             val buildType = if (BuildConfig.DEBUG) "Debug" else "Release"
             Text("版本 ${BuildConfig.VERSION_NAME} ($buildType)", style = MaterialTheme.typography.bodyMedium)
             InformationCard {
-                InformationRow(
-                    title = "GitHub 项目",
-                    subtitle = ProjectGitHubUrl,
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, "在浏览器打开 GitHub 项目") },
-                    trailingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                    onClick = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectGitHubUrl)))
-                        } catch (_: ActivityNotFoundException) {
-                            // A browser is optional; remain on the About screen when none can handle the link.
-                        }
-                    }
-                )
+                InformationRow("GitHub 项目", ProjectGitHubUrl, { Icon(Icons.AutoMirrored.Filled.OpenInNew, "在浏览器打开 GitHub 项目") }, { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }) {
+                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectGitHubUrl))) } catch (_: ActivityNotFoundException) { }
+                }
                 HorizontalDivider()
                 InformationRow("开源许可与声明", "查看本应用使用的主要开源组件许可信息", { Icon(Icons.Default.Description, "开源许可与声明") }, { Icon(Icons.Default.ChevronRight, null) }, onLicenses)
                 HorizontalDivider()
@@ -118,35 +97,49 @@ fun ChangelogScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var feed by remember { mutableStateOf<ReleaseFeed?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var selectedRelease by remember { mutableStateOf<GitHubRelease?>(null) }
     LaunchedEffect(Unit) {
         feed = GitHubReleases.load(context)
         loading = false
     }
+    selectedRelease?.let { release ->
+        ReleaseDetailScreen(release = release, onBack = { selectedRelease = null }, context = context)
+        return
+    }
     InformationScreenScaffold(title = "更新日志", onBack = onBack) { modifier ->
-        Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (loading) Text("正在从 GitHub 获取更新日志…", style = MaterialTheme.typography.bodyMedium)
             feed?.error?.let { error ->
-                Text(
-                    if (feed?.fromCache == true) "网络获取失败，当前显示缓存内容：$error" else "无法获取 GitHub 更新日志：$error",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Text(if (feed?.fromCache == true) "网络获取失败，当前显示缓存内容：$error" else "无法获取 GitHub 更新日志：$error", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             val releases = feed?.releases.orEmpty()
-            if (!loading && releases.isEmpty()) {
-                Text("GitHub 暂无已发布的 Release。", style = MaterialTheme.typography.bodyMedium)
-            }
+            if (!loading && releases.isEmpty()) Text("GitHub 暂无已发布的 Release。", style = MaterialTheme.typography.bodyMedium)
             releases.forEach { release ->
-                ChangelogEntry(release.name, release.body.ifBlank { "此 Release 未填写说明。" })
-                Text(
-                    "在 GitHub 查看此版本",
-                    modifier = Modifier.clickable {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) }
-                    },
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge
-                )
+                InformationCard {
+                    InformationRow(
+                        title = release.name,
+                        subtitle = release.publishedAt.take(10).ifBlank { "查看此版本更新详情" },
+                        leadingIcon = { Icon(Icons.Default.Description, "版本 ${release.name}") },
+                        trailingIcon = { Icon(Icons.Default.ChevronRight, "查看更新详情") },
+                        onClick = { selectedRelease = release }
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReleaseDetailScreen(release: GitHubRelease, onBack: () -> Unit, context: android.content.Context) {
+    InformationScreenScaffold(title = release.name, onBack = onBack) { modifier ->
+        Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            InformationText(release.body.ifBlank { "此 Release 未填写说明。" })
+            Text(
+                "在 GitHub 查看此版本",
+                modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) } },
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 }
@@ -155,13 +148,10 @@ fun ChangelogScreen(onBack: () -> Unit) {
 @Composable
 private fun InformationScreenScaffold(title: String, onBack: () -> Unit, content: @Composable (Modifier) -> Unit) {
     Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(title) },
-            navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", Modifier.clickable(onClick = onBack).padding(12.dp)) }
-        )
-    }) { paddingValues ->
-        content(Modifier.fillMaxSize().padding(paddingValues).padding(16.dp))
-    }
+        TopAppBar(title = { Text(title) }, navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+        })
+    }) { paddingValues -> content(Modifier.fillMaxSize().padding(paddingValues).padding(16.dp)) }
 }
 
 @Composable
@@ -170,31 +160,11 @@ private fun InformationCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun InformationRow(
-    title: String,
-    subtitle: String,
-    leadingIcon: @Composable () -> Unit,
-    trailingIcon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        leadingContent = leadingIcon,
-        trailingContent = trailingIcon,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-    )
+private fun InformationRow(title: String, subtitle: String, leadingIcon: @Composable () -> Unit, trailingIcon: @Composable () -> Unit, onClick: () -> Unit) {
+    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(subtitle) }, leadingContent = leadingIcon, trailingContent = trailingIcon, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick))
 }
 
 @Composable
 private fun InformationText(text: String) {
     Text(text = text, style = MaterialTheme.typography.bodyLarge)
-}
-
-@Composable
-private fun ChangelogEntry(version: String, description: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(version, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        InformationText(description)
-    }
 }

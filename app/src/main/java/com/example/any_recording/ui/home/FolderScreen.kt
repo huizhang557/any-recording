@@ -1,6 +1,7 @@
 package com.example.any_recording.ui.home
 
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
@@ -44,9 +47,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.Folder
@@ -69,6 +74,7 @@ fun FolderScreen(
     val listState = rememberLazyListState()
     var draggingFolderId by remember { mutableStateOf<Long?>(null) }
     var dragOffsetY by remember { mutableStateOf(0f) }
+    var draggedCenterY by remember { mutableStateOf(0f) }
 
     LaunchedEffect(folders) {
         if (draggingFolderId == null) {
@@ -86,20 +92,13 @@ fun FolderScreen(
         topBar = {
             TopAppBar(
                 title = { Text("文件夹") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-                }
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }
             )
         },
-        floatingActionButton = {
-            FloatingActionButton(onClick = ::beginAddingFolder) { Icon(Icons.Default.Add, "添加文件夹") }
-        }
+        floatingActionButton = { FloatingActionButton(onClick = ::beginAddingFolder) { Icon(Icons.Default.Add, "添加文件夹") } }
     ) { paddingValues ->
         if (folders.isEmpty()) {
-            EmptyFolderState(
-                modifier = Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp),
-                onAdd = ::beginAddingFolder
-            )
+            EmptyFolderState(Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp), ::beginAddingFolder)
         } else {
             LazyColumn(
                 state = listState,
@@ -109,19 +108,34 @@ fun FolderScreen(
                 itemsIndexed(displayFolders, key = { _, folder -> folder.id }) { index, folder ->
                     FolderListCard(
                         folder = folder,
+                        index = index,
+                        totalCount = displayFolders.size,
+                        onMoveUp = { moveFolder(displayFolders, index, index - 1, onMove) },
+                        onMoveDown = { moveFolder(displayFolders, index, index + 1, onMove) },
                         dragging = draggingFolderId == folder.id,
                         dragOffsetY = if (draggingFolderId == folder.id) dragOffsetY else 0f,
-                        onDragStart = { draggingFolderId = folder.id; dragOffsetY = 0f },
+                        onDragStart = {
+                            draggingFolderId = folder.id
+                            draggedCenterY = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == folder.id }
+                                ?.let { it.offset + it.size / 2f } ?: 0f
+                            dragOffsetY = 0f
+                        },
                         onDrag = { delta ->
-                            dragOffsetY += delta
-                            val draggedInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == folder.id } ?: return@FolderListCard
-                            val targetY = draggedInfo.offset + draggedInfo.size / 2 + dragOffsetY
-                            val target = listState.layoutInfo.visibleItemsInfo
-                                .minByOrNull { abs(it.offset + it.size / 2 - targetY) }?.index ?: index
-                            val targetFolderIndex = target - listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index.orZero()
-                            if (targetFolderIndex in displayFolders.indices && targetFolderIndex != index) {
-                                val moved = displayFolders.removeAt(index)
-                                displayFolders.add(targetFolderIndex, moved)
+                            val currentIndex = displayFolders.indexOfFirst { it.id == folder.id }
+                            if (currentIndex >= 0) {
+                                draggedCenterY += delta
+                                val targetInfo = listState.layoutInfo.visibleItemsInfo
+                                    .asSequence()
+                                    .filter { it.key != folder.id }
+                                    .minByOrNull { info -> abs(info.offset + info.size / 2f - draggedCenterY) }
+                                if (targetInfo != null && targetInfo.index in displayFolders.indices && targetInfo.index != currentIndex) {
+                                    val moved = displayFolders.removeAt(currentIndex)
+                                    displayFolders.add(targetInfo.index, moved)
+                                    draggedCenterY = targetInfo.offset + targetInfo.size / 2f
+                                }
+                                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == folder.id }?.let { info ->
+                                    dragOffsetY = draggedCenterY - (info.offset + info.size / 2f)
+                                }
                             }
                         },
                         onDragEnd = {
@@ -130,6 +144,7 @@ fun FolderScreen(
                             if (finalIndex >= 0 && finalIndex != originalIndex) onMove(folder, finalIndex)
                             draggingFolderId = null
                             dragOffsetY = 0f
+                            draggedCenterY = 0f
                         },
                         onRename = { folderName = folder.name; editingFolder = folder },
                         onDelete = { deletingFolder = folder }
@@ -146,11 +161,8 @@ fun FolderScreen(
             onNameChange = { folderName = it },
             onDismiss = { editingFolder = null },
             onSave = { name, passwordChange ->
-                if (folder.id == 0L) {
-                    onAdd(name, passwordChange.password)
-                } else {
-                    val locked = passwordChange != PasswordChange.Remove &&
-                        (folder.locked || passwordChange is PasswordChange.Set)
+                if (folder.id == 0L) onAdd(name, passwordChange.password) else {
+                    val locked = passwordChange != PasswordChange.Remove && (folder.locked || passwordChange is PasswordChange.Set)
                     val password = when (passwordChange) {
                         is PasswordChange.Set -> passwordChange.value
                         PasswordChange.Remove, PasswordChange.Unchanged -> null
@@ -173,11 +185,20 @@ fun FolderScreen(
     }
 }
 
-private fun Int?.orZero() = this ?: 0
+private fun moveFolder(folders: MutableList<Folder>, fromIndex: Int, targetIndex: Int, onMove: (Folder, Int) -> Unit) {
+    if (fromIndex !in folders.indices || targetIndex !in folders.indices || fromIndex == targetIndex) return
+    val moved = folders.removeAt(fromIndex)
+    folders.add(targetIndex, moved)
+    onMove(moved, targetIndex)
+}
 
 @Composable
 private fun FolderListCard(
     folder: Folder,
+    index: Int,
+    totalCount: Int,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     dragging: Boolean,
     dragOffsetY: Float,
     onDragStart: () -> Unit,
@@ -190,6 +211,27 @@ private fun FolderListCard(
         modifier = Modifier.fillMaxWidth().graphicsLayer {
             translationY = dragOffsetY
             shadowElevation = if (dragging) 8.dp.toPx() else 0f
+        }.pointerInput(folder.id) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var totalY = 0f
+                var started = false
+                do {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val delta = change.positionChange()
+                    totalY += delta.y
+                    if (!started && abs(totalY) > viewConfiguration.touchSlop) {
+                        started = true
+                        onDragStart()
+                    }
+                    if (started) {
+                        change.consume()
+                        onDrag(delta.y)
+                    }
+                } while (event.changes.any { it.pressed })
+                if (started) onDragEnd()
+            }
         },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
@@ -200,20 +242,15 @@ private fun FolderListCard(
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (folder.locked) Icon(Icons.Default.Lock, "访问锁已启用")
+                    IconButton(onClick = onMoveUp, enabled = index > 0) {
+                        Icon(Icons.Default.ArrowUpward, "上移文件夹", tint = if (index > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
+                    }
+                    IconButton(onClick = onMoveDown, enabled = index < totalCount - 1) {
+                        Icon(Icons.Default.ArrowDownward, "下移文件夹", tint = if (index < totalCount - 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
+                    }
                     IconButton(onClick = onRename) { Icon(Icons.Default.Edit, "编辑${folder.name}") }
                     IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除${folder.name}") }
-                    Icon(
-                        Icons.Default.DragHandle,
-                        contentDescription = "拖动排序${folder.name}",
-                        modifier = Modifier.pointerInput(folder.id) {
-                            detectDragGestures(
-                                onDragStart = { onDragStart() },
-                                onDragEnd = onDragEnd,
-                                onDragCancel = onDragEnd,
-                                onDrag = { change, amount -> change.consume(); onDrag(amount.y) }
-                            )
-                        }
-                    )
+                    Icon(Icons.Default.DragHandle, contentDescription = "拖动排序${folder.name}")
                 }
             }
         )
@@ -254,9 +291,7 @@ private fun FolderNameDialog(
     var lockEnabled by remember(folder.id) { mutableStateOf(folder.locked) }
     var password by remember(folder.id) { mutableStateOf("") }
     var confirmation by remember(folder.id) { mutableStateOf("") }
-    val passwordValid = !lockEnabled || (folder.locked && password.isBlank()) ||
-        (password.length >= 4 && password == confirmation)
-
+    val passwordValid = !lockEnabled || (folder.locked && password.isBlank()) || (password.length >= 4 && password == confirmation)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (folder.id == 0L) "新建文件夹" else "编辑文件夹") },
@@ -269,40 +304,20 @@ private fun FolderNameDialog(
                 }
                 Text("访问锁仅限制界面访问，数据库内容仍为明文，未加密。", style = MaterialTheme.typography.bodySmall)
                 if (lockEnabled) {
-                    OutlinedTextField(
-                        password,
-                        { password = it },
-                        Modifier.fillMaxWidth(),
-                        label = { Text(if (folder.locked) "新密码（留空保留原密码）" else "访问锁密码") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true
-                    )
-                    if (password.isNotBlank() || !folder.locked) {
-                        OutlinedTextField(
-                            confirmation,
-                            { confirmation = it },
-                            Modifier.fillMaxWidth(),
-                            label = { Text("确认密码") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            isError = password.isNotBlank() && password != confirmation
-                        )
-                    }
+                    OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (folder.locked) "新密码（留空保留原密码）" else "访问锁密码") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    if (password.isNotBlank() || !folder.locked) OutlinedTextField(confirmation, { confirmation = it }, Modifier.fillMaxWidth(), label = { Text("确认密码") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, isError = password.isNotBlank() && password != confirmation)
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    val change = when {
-                        !lockEnabled && folder.locked -> PasswordChange.Remove
-                        lockEnabled && password.isNotBlank() -> PasswordChange.Set(password)
-                        else -> PasswordChange.Unchanged
-                    }
-                    onSave(name, change)
-                },
-                enabled = name.isNotBlank() && passwordValid
-            ) { Text("保存") }
+            TextButton(onClick = {
+                val change = when {
+                    !lockEnabled && folder.locked -> PasswordChange.Remove
+                    lockEnabled && password.isNotBlank() -> PasswordChange.Set(password)
+                    else -> PasswordChange.Unchanged
+                }
+                onSave(name, change)
+            }, enabled = name.isNotBlank() && passwordValid) { Text("保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )

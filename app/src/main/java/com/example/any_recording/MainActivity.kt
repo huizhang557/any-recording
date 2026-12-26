@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AnyrecordingTheme { RecordApp(notificationRecordId = notificationRecordId(intent)) } }
+        setContent { ThemedRecordApp(notificationRecordId = notificationRecordId(intent)) }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -70,6 +70,16 @@ class MainActivity : ComponentActivity() {
         intent.takeIf { it.action == ACTION_OPEN_RECORD }
             ?.getLongExtra(EXTRA_RECORD_ID, 0L)
             ?.takeIf { it != 0L }
+}
+
+@Composable
+private fun ThemedRecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Long? = null) {
+    val context = LocalContext.current
+    val appearancePreferences = remember(context) { RecordAppearancePreferences(context) }
+    val appearanceSettings by appearancePreferences.changes().collectAsStateWithLifecycle(appearancePreferences.current())
+    AnyrecordingTheme(appBackgroundColor = appearanceSettings.appBackgroundColor) {
+        RecordApp(viewModel = viewModel, notificationRecordId = notificationRecordId)
+    }
 }
 
 @Composable
@@ -286,8 +296,12 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onNavigateToBrowser = { navController.navigateToTopLevel("browser") },
                 favoriteColor = appearanceSettings.favoriteColor,
                 pinnedColor = appearanceSettings.pinnedColor,
+                regularColor = appearanceSettings.regularColor,
                 onFavoriteColorChange = appearancePreferences::updateFavoriteColor,
-                onPinnedColorChange = appearancePreferences::updatePinnedColor
+                onPinnedColorChange = appearancePreferences::updatePinnedColor,
+                onRegularColorChange = appearancePreferences::updateRegularColor,
+                appBackgroundColor = appearanceSettings.appBackgroundColor,
+                onAppBackgroundColorChange = appearancePreferences::updateAppBackgroundColor
 
             )
         }
@@ -420,7 +434,8 @@ private fun HomeRoute(
         onReminderSettings = { navController.navigate("reminder-settings") },
         isFavoritesScreen = isFavorites,
         favoriteBackgroundColor = appearanceSettings.favoriteColor,
-        pinnedBackgroundColor = appearanceSettings.pinnedColor
+        pinnedBackgroundColor = appearanceSettings.pinnedColor,
+        regularBackgroundColor = appearanceSettings.regularColor
     )
 }
 

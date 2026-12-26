@@ -33,8 +33,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     private val unlocks = com.example.any_recording.data.SessionUnlocks()
     private val filter = MutableStateFlow(RecordFilter())
     val currentFilter: StateFlow<RecordFilter> = filter.asStateFlow()
-    val folders = repository.folders.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    private val allRecords = repository.records.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val folders = repository.folders.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val allRecords = repository.records.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val records = combine(allRecords, filter) { records, currentFilter -> currentFilter.apply(records) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val todos = allRecords.map { records ->
