@@ -6,6 +6,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
@@ -19,7 +20,7 @@ data class BackupSnapshot(
     val folders: List<BackupFolder>,
     val records: List<BackupRecord>
 ) {
-    val summary: BackupSummary get() = BackupSummary(folders.size, records.size, records.sumOf { it.fields.size }, records.count { it.imageUri != null })
+    val summary: BackupSummary get() = BackupSummary(folders.size, records.size, records.sumOf { it.fields.size }, records.sumOf { it.imageUris.size })
 }
 
 data class BackupSummary(val folderCount: Int, val recordCount: Int, val fieldCount: Int, val imageUriCount: Int)
@@ -48,7 +49,8 @@ data class BackupRecord(
     val locked: Boolean = false,
     val passwordSalt: String? = null,
     val passwordVerifier: String? = null,
-    val fields: List<BackupField>
+    val fields: List<BackupField>,
+    val imageUris: List<String> = listOfNotNull(imageUri)
 )
 data class BackupField(val fieldKey: String, val fieldValue: String, val sensitive: Boolean, val sortOrder: Int)
 
@@ -64,14 +66,26 @@ object BackupJsonCodec {
         put("records", JSONArray(snapshot.records.map(::recordJson)))
     }.toString().toByteArray(Charsets.UTF_8)
 
-    fun decode(bytes: ByteArray): BackupSnapshot = try {
-        val root = JSONObject(bytes.toString(Charsets.UTF_8))
-        require(root.optInt("formatVersion") == FORMAT_VERSION) { "不支持的备份数据版本" }
-        val folders = root.getJSONArray("folders").mapObjects(::folderFromJson)
-        val records = root.getJSONArray("records").mapObjects(::recordFromJson)
-        BackupSnapshot(folders, records)
-    } catch (exception: Exception) {
-        throw IllegalArgumentException("备份数据无效或已损坏", exception)
+    fun decode(bytes: ByteArray): BackupSnapshot {
+        val root = try {
+            JSONObject(bytes.toString(Charsets.UTF_8))
+        } catch (exception: Exception) {
+            throw IllegalArgumentException("备份 JSON 无效或文件已损坏", exception)
+        }
+        val version = try {
+            root.requiredInt("formatVersion")
+        } catch (exception: Exception) {
+            throw IllegalArgumentException(exception.message ?: "备份缺少必要字段：formatVersion", exception)
+        }
+        require(version == FORMAT_VERSION) { "不支持的备份数据版本：$version" }
+        return try {
+            val folders = root.requiredArray("folders").mapObjects(::folderFromJson)
+            val records = root.requiredArray("records").mapObjects(::recordFromJson)
+            BackupSnapshot(folders, records)
+        } catch (exception: Exception) {
+            if (exception is IllegalArgumentException && exception.message?.startsWith("备份缺少必要字段") == true) throw exception
+            throw IllegalArgumentException("备份 JSON 无效或文件已损坏", exception)
+        }
     }
 
     private fun folderJson(folder: BackupFolder) = JSONObject().apply {
@@ -82,19 +96,27 @@ object BackupJsonCodec {
         put("account", record.account); put("secret", record.secret); put("note", record.note); put("richTextJson", record.richTextJson)
         put("favorite", record.favorite); put("updatedAt", record.updatedAt); put("pinned", record.pinned); put("dueAt", record.dueAt)
         put("reminderEnabled", record.reminderEnabled); put("reminderOffsetDays", record.reminderOffsetDays); put("reminderCompleted", record.reminderCompleted)
-        put("imageUri", record.imageUri); put("isTodo", record.isTodo); put("todoCompleted", record.todoCompleted)
+        put("imageUri", record.imageUris.firstOrNull()); put("imageUris", JSONArray(record.imageUris)); put("isTodo", record.isTodo); put("todoCompleted", record.todoCompleted)
         put("backgroundColorId", record.backgroundColorId); put("createdAt", record.createdAt); put("locked", record.locked); put("passwordSalt", record.passwordSalt); put("passwordVerifier", record.passwordVerifier)
         put("fields", JSONArray(record.fields.map { field -> JSONObject().apply { put("fieldKey", field.fieldKey); put("fieldValue", field.fieldValue); put("sensitive", field.sensitive); put("sortOrder", field.sortOrder) } }))
     }
-    private fun folderFromJson(json: JSONObject) = BackupFolder(json.requiredString("exportId"), json.requiredString("name"), json.optInt("sortOrder"), json.optBoolean("isSystemPreset"), json.optBoolean("locked"), json.nullableString("passwordSalt"), json.nullableString("passwordVerifier"))
+    private fun folderFromJson(json: JSONObject) = BackupFolder(json.requiredNonBlankString("exportId"), json.requiredNonBlankString("name"), json.optInt("sortOrder"), json.optBoolean("isSystemPreset"), json.optBoolean("locked"), json.nullableString("passwordSalt"), json.nullableString("passwordVerifier"))
     private fun recordFromJson(json: JSONObject): BackupRecord {
-        val fields = json.getJSONArray("fields").mapObjects { field -> BackupField(field.requiredString("fieldKey"), field.requiredString("fieldValue"), field.optBoolean("sensitive"), field.optInt("sortOrder")) }
-        return BackupRecord(json.requiredString("exportId"), json.nullableString("folderExportId"), json.requiredString("type"), json.requiredString("title"), json.requiredString("account"), json.requiredString("secret"), json.requiredString("note"), json.nullableString("richTextJson"), json.optBoolean("favorite"), json.getLong("updatedAt"), json.optBoolean("pinned"), json.nullableLong("dueAt"), json.optBoolean("reminderEnabled"), json.optInt("reminderOffsetDays"), json.optBoolean("reminderCompleted"), json.nullableString("imageUri"), json.optBoolean("isTodo"), json.optBoolean("todoCompleted"), json.requiredString("backgroundColorId"), json.getLong("createdAt"), json.optBoolean("locked"), json.nullableString("passwordSalt"), json.nullableString("passwordVerifier"), fields)
+        val fields = json.requiredArray("fields").mapObjects { field -> BackupField(field.requiredNonBlankString("fieldKey"), field.requiredString("fieldValue"), field.optBoolean("sensitive"), field.optInt("sortOrder")) }
+        val legacyImageUri = json.nullableString("imageUri")
+        val imageUris = json.optJSONArray("imageUris")?.mapStrings()?.filter { it.isNotBlank() }?.distinct().orEmpty()
+            .ifEmpty { listOfNotNull(legacyImageUri) }
+        return BackupRecord(json.requiredNonBlankString("exportId"), json.nullableString("folderExportId"), json.requiredNonBlankString("type"), json.requiredString("title"), json.requiredString("account"), json.requiredString("secret"), json.requiredString("note"), json.nullableString("richTextJson"), json.optBoolean("favorite"), json.requiredLong("updatedAt"), json.optBoolean("pinned"), json.nullableLong("dueAt"), json.optBoolean("reminderEnabled"), json.optInt("reminderOffsetDays"), json.optBoolean("reminderCompleted"), imageUris.firstOrNull(), json.optBoolean("isTodo"), json.optBoolean("todoCompleted"), json.requiredNonBlankString("backgroundColorId"), json.requiredLong("createdAt"), json.optBoolean("locked"), json.nullableString("passwordSalt"), json.nullableString("passwordVerifier"), fields, imageUris)
     }
     private inline fun <T> JSONArray.mapObjects(mapper: (JSONObject) -> T): List<T> = List(length()) { index -> mapper(getJSONObject(index)) }
-    private fun JSONObject.requiredString(name: String): String = getString(name).also { require(it.isNotBlank()) { "备份缺少 $name" } }
-    private fun JSONObject.nullableString(name: String): String? = if (isNull(name)) null else optString(name).takeIf { it.isNotBlank() }
-    private fun JSONObject.nullableLong(name: String): Long? = if (isNull(name)) null else getLong(name)
+    private fun JSONArray.mapStrings(): List<String> = List(length()) { index -> getString(index) }
+    private fun JSONObject.requiredArray(name: String): JSONArray = if (has(name) && !isNull(name)) getJSONArray(name) else throw IllegalArgumentException("备份缺少必要字段：$name")
+    private fun JSONObject.requiredString(name: String): String = if (has(name) && !isNull(name)) getString(name) else throw IllegalArgumentException("备份缺少必要字段：$name")
+    private fun JSONObject.requiredNonBlankString(name: String): String = requiredString(name).also { require(it.isNotBlank()) { "备份缺少必要字段：$name" } }
+    private fun JSONObject.requiredInt(name: String): Int = if (has(name) && !isNull(name)) getInt(name) else throw IllegalArgumentException("备份缺少必要字段：$name")
+    private fun JSONObject.requiredLong(name: String): Long = if (has(name) && !isNull(name)) getLong(name) else throw IllegalArgumentException("备份缺少必要字段：$name")
+    private fun JSONObject.nullableString(name: String): String? = if (!has(name) || isNull(name)) null else getString(name).takeIf { it.isNotBlank() }
+    private fun JSONObject.nullableLong(name: String): Long? = if (!has(name) || isNull(name)) null else getLong(name)
 }
 
 /** Versioned binary envelope: magic, version, salt, IV, then AES-GCM ciphertext. */
@@ -123,8 +145,9 @@ object EncryptedBackupCodec {
 
     fun read(input: InputStream, password: CharArray): ByteArray = try {
         DataInputStream(input).use { stream ->
-            require(stream.readExactly(magic.size).contentEquals(magic)) { "不是随手记备份文件" }
-            require(stream.readInt() == ENVELOPE_VERSION) { "不支持的备份文件版本" }
+            require(stream.readExactly(magic.size).contentEquals(magic)) { "非本应用加密备份文件" }
+            val envelopeVersion = stream.readInt()
+            require(envelopeVersion == ENVELOPE_VERSION) { "不支持的备份文件版本：$envelopeVersion" }
             val salt = stream.readSizedBytes(SALT_SIZE)
             val iv = stream.readSizedBytes(IV_SIZE)
             val ciphertext = stream.readSizedBytes(MAX_CIPHERTEXT_BYTES)
@@ -134,6 +157,8 @@ object EncryptedBackupCodec {
         throw IllegalArgumentException("备份密码错误或文件已损坏", exception)
     } catch (exception: GeneralSecurityException) {
         throw IllegalArgumentException("无法解密备份文件", exception)
+    } catch (exception: IOException) {
+        throw IllegalArgumentException("非本应用加密备份文件或文件已损坏", exception)
     }
 
     private fun DataInputStream.readSizedBytes(maxSize: Int): ByteArray {

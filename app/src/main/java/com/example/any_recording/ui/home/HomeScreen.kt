@@ -3,6 +3,7 @@ package com.example.any_recording.ui.home
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 
@@ -10,13 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-
+import androidx.compose.foundation.shape.CircleShape
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,15 +32,21 @@ import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Timer
+
 
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
@@ -68,6 +77,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +85,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -87,7 +99,10 @@ import com.example.any_recording.data.Folder
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.data.RecordSort
+import com.example.any_recording.data.ReminderDueStatus
+import com.example.any_recording.data.reminderDueStatus
 import com.example.any_recording.ui.theme.recordBackgroundColor
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,6 +111,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     records: List<Record>, folders: List<Folder>, filter: RecordFilter,
+    recordImages: Map<Long, List<String>> = emptyMap(),
     onFilterChange: (RecordFilter) -> Unit, onAdd: () -> Unit, onFolders: () -> Unit,
     onDetail: (Record) -> Unit, onToggleFavorite: (Record) -> Unit,
     onTogglePinned: (Record) -> Unit = {},
@@ -103,10 +119,11 @@ fun HomeScreen(
     isRecordLockUnlocked: (Record) -> Boolean = { true },
     onFolderUnlockRequest: (Folder) -> Unit = {},
     onNavigateToNotes: () -> Unit, onNavigateToFavorites: () -> Unit,
-    onNavigateToTodo: () -> Unit, onNavigateToSettings: () -> Unit,
+    onNavigateToTodo: () -> Unit, onNavigateToBilling: () -> Unit,
+    onNavigateToSettings: () -> Unit = {}, onScan: () -> Unit = {},
     browserEnabled: Boolean = false, onNavigateToBrowser: () -> Unit = {},
     gridMode: Boolean = false, onGridModeChange: (Boolean) -> Unit = {},
-    onBatchDelete: (List<Record>) -> Unit = {}, onReminderSettings: () -> Unit = {},
+    onBatchDelete: (List<Record>) -> Unit = {},
     isFavoritesScreen: Boolean = false,
     favoriteBackgroundColor: String? = null,
     pinnedBackgroundColor: String? = null,
@@ -118,6 +135,13 @@ fun HomeScreen(
     var selectionMode by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
     val title = if (isFavoritesScreen) "收藏" else "便签"
 
     if (confirmBatchDelete) AlertDialog(
@@ -141,7 +165,7 @@ fun HomeScreen(
                     ) {
                         DropdownMenuItem(text = { Text("批量删除") }, leadingIcon = { Icon(Icons.Default.Delete, null) }, onClick = { menuExpanded = false; selectionMode = true; selected.clear() })
                         DropdownMenuItem(text = { Text("排序方式") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuExpanded = false; sortExpanded = true })
-                        DropdownMenuItem(text = { Text("提醒设置") }, leadingIcon = { Icon(Icons.Default.Today, null) }, onClick = { menuExpanded = false; onReminderSettings() })
+                        DropdownMenuItem(text = { Text("扫一扫") }, leadingIcon = { Icon(Icons.Default.QrCodeScanner, null) }, onClick = { menuExpanded = false; onScan() })
                         DropdownMenuItem(text = { Text("设置") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = { menuExpanded = false; onNavigateToSettings() })
                     }
                     DropdownMenu(
@@ -157,7 +181,10 @@ fun HomeScreen(
                 }
             }, actions = {
                 if (selectionMode) {
-                    IconButton(onClick = { selected.clear(); selected.addAll(records.map { it.id }) }) { Icon(Icons.Default.Check, "全选") }
+                    IconButton(onClick = {
+                        selected.clear()
+                        selected.addAll(records.filter(isRecordAccessible).map { it.id })
+                    }) { Icon(Icons.Default.Check, "全选") }
                     IconButton(onClick = { confirmBatchDelete = true }, enabled = selected.isNotEmpty()) { Icon(Icons.Default.Delete, "删除所选便签") }
                     IconButton(onClick = { selectionMode = false; selected.clear() }) { Text("取消") }
                 } else {
@@ -171,13 +198,20 @@ fun HomeScreen(
             onNotes = onNavigateToNotes,
             onFavorites = onNavigateToFavorites,
             onTodo = onNavigateToTodo,
+            onBilling = onNavigateToBilling,
             browserEnabled = browserEnabled,
-            onBrowser = onNavigateToBrowser,
-            onSettings = onNavigateToSettings
+            onBrowser = onNavigateToBrowser
         )
     }, floatingActionButton = { FloatingActionButton(onClick = onAdd) { Icon(Icons.Default.Add, "新建便签") } }) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (searchVisible) OutlinedTextField(filter.query, { onFilterChange(filter.copy(query = it)) }, Modifier.fillMaxWidth(), label = { Text("搜索便签") }, singleLine = true)
+            if (searchVisible) OutlinedTextField(
+                filter.query,
+                { onFilterChange(filter.copy(query = it)) },
+                Modifier.fillMaxWidth(),
+                label = { Text("搜索便签") },
+                singleLine = true,
+                trailingIcon = if (filter.query.isNotEmpty()) ({ IconButton(onClick = { onFilterChange(filter.copy(query = "")) }) { Icon(Icons.Default.Close, "清除搜索内容") } }) else null
+            )
             FolderFilterRow(folders, filter, onFilterChange, onFolderUnlockRequest)
             if (records.isEmpty()) EmptyNotesState(Modifier.weight(1f), onAdd, isFavoritesScreen)
             else if (gridMode) LazyVerticalStaggeredGrid(
@@ -187,11 +221,11 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(records, key = { it.id }) { record ->
-                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
+                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
                 }
             } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(records, key = { it.id }) { record ->
-                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
+                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
                 }
             }
         }
@@ -217,60 +251,89 @@ private fun FolderFilterRow(folders: List<Folder>, filter: RecordFilter, onFilte
 }
 
 @Composable
-private fun RecordCard(record: Record, folderName: String?, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit) {
+private fun RecordCard(record: Record, folderName: String?, imageUris: List<String>, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, nowMillis: Long, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit) {
+    var imageIndex by remember(record.id, imageUris) { mutableStateOf(0) }
+    val dueStatus = reminderDueStatus(record, nowMillis)
+    val safeImageIndex = imageIndex.coerceIn(0, (imageUris.size - 1).coerceAtLeast(0))
     Card(
-        onClick = if (selectionMode && accessible) onSelect else onClick,
+        onClick = when { selectionMode && accessible -> onSelect; selectionMode -> ({ }); else -> onClick },
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = recordBackgroundColor(cardBackgroundColor),
             contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
+        Box(Modifier.fillMaxWidth()) {
         if (accessible && grid) {
-            Column {
-                if (record.imageUri != null) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1.15f).padding(6.dp)) {
-                        SafeImagePreview(record.imageUri, Modifier.fillMaxSize())
-                        if (!selectionMode) {
-                            RecordCardActions(
-                                modifier = Modifier.align(Alignment.TopEnd),
-                                vertical = true,
-                                onTogglePinned = onTogglePinned,
-                                onToggleFavorite = onToggleFavorite,
-                                record = record
+            Box(Modifier.fillMaxWidth()) {
+                if (imageUris.isNotEmpty()) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val cardHeight = maxWidth / 0.82f
+                        Column(Modifier.fillMaxWidth().height(cardHeight)) {
+                            Box(Modifier.fillMaxWidth().height(cardHeight * (2f / 3f)).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                                SafeImagePreview(imageUris[safeImageIndex], Modifier.fillMaxSize(), expandable = !selectionMode)
+                                if (imageUris.size > 1 && !selectionMode) {
+                                    IconButton(
+                                        onClick = { imageIndex = if (safeImageIndex == 0) imageUris.lastIndex else safeImageIndex - 1 },
+                                        modifier = Modifier.align(Alignment.CenterStart).size(40.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一张图片", Modifier.size(16.dp)) }
+                                    }
+                                    IconButton(
+                                        onClick = { imageIndex = if (safeImageIndex == imageUris.lastIndex) 0 else safeImageIndex + 1 },
+                                        modifier = Modifier.align(Alignment.CenterEnd).size(40.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一张图片", Modifier.size(16.dp)) }
+                                    }
+                                    Text(
+                                        "${safeImageIndex + 1} / ${imageUris.size}",
+                                        Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                    )
+                                }
+                            }
+                            RecordTextContent(
+                                record,
+                                folderName,
+                                showRecordLockIcon,
+                                grid,
+                                nowMillis = nowMillis,
+                                imageCard = true,
+                                modifier = Modifier.fillMaxWidth().height(cardHeight / 3f).padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 6.dp, end = 6.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        if (!selectionMode) RecordCardActions(
-                            modifier = Modifier,
-                            vertical = false,
-                            onTogglePinned = onTogglePinned,
-                            onToggleFavorite = onToggleFavorite,
-                            record = record
+                    Column(Modifier.fillMaxWidth()) {
+                        RecordTextContent(
+                            record,
+                            folderName,
+                            showRecordLockIcon,
+                            grid,
+                            nowMillis = nowMillis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
-                RecordTextContent(
-                    record,
-                    folderName,
-                    showRecordLockIcon,
-                    grid,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                if (!selectionMode) {
+                    dueStatus?.let { ReminderStatusIcon(it, Modifier.align(Alignment.TopEnd).padding(8.dp)) }
+                }
             }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (selectionMode && accessible) Checkbox(selected, { onSelect() })
+                if (selectionMode && !grid) Checkbox(selected, { onSelect() }, enabled = accessible)
                 if (accessible) {
-                    RecordTextContent(record, folderName = null, showRecordLockIcon = showRecordLockIcon, grid = false, modifier = Modifier.weight(1f))
+                    RecordTextContent(record, folderName = null, showRecordLockIcon = showRecordLockIcon, grid = false, nowMillis = nowMillis, modifier = Modifier.weight(1f))
                 } else {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -282,22 +345,29 @@ private fun RecordCard(record: Record, folderName: String?, grid: Boolean, selec
                 }
                 if (accessible && !selectionMode) {
                     RecordCardActions(
-                        modifier = Modifier.padding(start = 4.dp),
-                        vertical = true,
-                        onTogglePinned = onTogglePinned,
-                        onToggleFavorite = onToggleFavorite,
-                        record = record
+                        modifier = Modifier.padding(start = 4.dp), vertical = true,
+                        onTogglePinned = onTogglePinned, onToggleFavorite = onToggleFavorite, record = record
                     )
                 }
                 if (!grid && !selectionMode) {
-                    Box(
-                        modifier = Modifier.width(28.dp).height(72.dp),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Icon(Icons.Default.ChevronRight, "查看便签详情", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier.width(28.dp).height(72.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Icon(Icons.Default.ChevronRight, "查看便签详情", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
+        }
+        if (selectionMode && grid && accessible) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onSelect() },
+                modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)
+            )
+        }
         }
     }
 }
@@ -310,9 +380,9 @@ private fun RecordCardActions(
     onToggleFavorite: () -> Unit,
     record: Record
 ) {
-    val rowModifier = modifier.padding(end = 2.dp, top = 2.dp)
+    val rowModifier = modifier
     if (vertical) {
-        Column(modifier = rowModifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((-12).dp)) {
+        Column(modifier = rowModifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy((-16).dp)) {
             IconButton(onClick = onTogglePinned) {
                 Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -321,7 +391,7 @@ private fun RecordCardActions(
             }
         }
     } else {
-        Row(modifier = rowModifier, horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+        Row(modifier = rowModifier, horizontalArrangement = Arrangement.spacedBy((-16).dp)) {
             IconButton(onClick = onTogglePinned) {
                 Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -333,19 +403,32 @@ private fun RecordCardActions(
 }
 
 @Composable
-private fun RecordTextContent(record: Record, folderName: String?, showRecordLockIcon: Boolean, grid: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = if (grid) 10.dp else 0.dp, vertical = if (grid) 6.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun RecordTextContent(record: Record, folderName: String?, showRecordLockIcon: Boolean, grid: Boolean, imageCard: Boolean = false, nowMillis: Long, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clipToBounds().padding(horizontal = if (grid) 10.dp else 0.dp, vertical = if (grid) 6.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(record.title.ifBlank { "无标题便签" }, Modifier.weight(1f), style = if (grid) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, maxLines = if (grid) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (showRecordLockIcon) Icon(Icons.Default.Lock, "便签已加锁", tint = MaterialTheme.colorScheme.primary)
         }
-        if (record.note.isNotBlank()) Text(record.note, maxLines = if (grid) 4 else 2, overflow = TextOverflow.Ellipsis, style = if (grid) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (record.note.isNotBlank()) Text(record.note, maxLines = if (imageCard) 2 else if (grid) 4 else 2, overflow = TextOverflow.Ellipsis, style = if (grid) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (grid) folderName?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text("创建于 ${formatRecordDate(record.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!grid && reminderDueStatus(record, nowMillis) != null) {
+            Text("到期时间：${formatRecordDate(record.dueAt ?: return@Column)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
-fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier) {
+private fun ReminderStatusIcon(status: ReminderDueStatus, modifier: Modifier = Modifier) {
+    val color = when (status) { ReminderDueStatus.RED -> Color(0xFFD32F2F); ReminderDueStatus.YELLOW -> Color(0xFFF9A825); ReminderDueStatus.GREEN -> Color(0xFF2E7D32) }
+    Icon(Icons.Default.Timer, "到期倒计时：${when (status) { ReminderDueStatus.RED -> "紧急"; ReminderDueStatus.YELLOW -> "临近"; ReminderDueStatus.GREEN -> "未临近" }}", modifier = modifier.size(20.dp), tint = color)
+}
+
+@Composable
+fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier, expandable: Boolean = true) {
     val context = LocalContext.current
     var expanded by remember(imageUri) { mutableStateOf(false) }
     val bitmap = remember(imageUri) {
@@ -363,7 +446,7 @@ fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier) {
         Image(
             bitmap = bitmap,
             contentDescription = "便签图片，点击放大查看",
-            modifier = modifier.clickable { expanded = !expanded },
+            modifier = if (expandable) modifier.clickable { expanded = !expanded } else modifier,
             contentScale = ContentScale.Fit
         )
         if (expanded) {
@@ -401,7 +484,7 @@ private fun EmptyNotesState(modifier: Modifier = Modifier, onAdd: () -> Unit, is
     } }
 }
 
-enum class AppSection { Notes, Favorites, Todo, Browser, Settings }
+enum class AppSection { Notes, Favorites, Todo, Billing, Browser }
 
 @Composable
 fun AppNavigationBar(
@@ -409,18 +492,18 @@ fun AppNavigationBar(
     onNotes: () -> Unit,
     onFavorites: () -> Unit,
     onTodo: () -> Unit,
+    onBilling: () -> Unit,
     browserEnabled: Boolean,
-    onBrowser: () -> Unit,
-    onSettings: () -> Unit
+    onBrowser: () -> Unit
 ) {
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ) {
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
         NavigationBarItem(selected == AppSection.Notes, onNotes, { Icon(Icons.AutoMirrored.Filled.Note, "便签") }, label = { Text("便签") })
         NavigationBarItem(selected == AppSection.Favorites, onFavorites, { Icon(Icons.Default.Star, "收藏") }, label = { Text("收藏") })
         NavigationBarItem(selected == AppSection.Todo, onTodo, { Icon(Icons.Default.Today, "待办") }, label = { Text("待办") })
+        NavigationBarItem(selected == AppSection.Billing, onBilling, { Icon(Icons.Default.ReceiptLong, "账单") }, label = { Text("账单") })
         if (browserEnabled) NavigationBarItem(selected == AppSection.Browser, onBrowser, { Icon(Icons.Default.Language, "浏览器") }, label = { Text("浏览器") })
-        NavigationBarItem(selected == AppSection.Settings, onSettings, { Icon(Icons.Default.Settings, "设置") }, label = { Text("设置") })
     }
 }

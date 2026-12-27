@@ -1,5 +1,10 @@
 package com.example.any_recording.ui.record
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,19 +20,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.filled.InsertLink
+import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
+import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatColorText
-import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.filled.FormatItalic
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.ImageNotSupported
+import androidx.compose.material.icons.filled.InsertLink
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -44,10 +54,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.RichTextAlignment
 import com.example.any_recording.data.RichTextBlock
@@ -55,6 +76,8 @@ import com.example.any_recording.data.RichTextBlockType
 import com.example.any_recording.data.RichTextDocument
 import com.example.any_recording.data.RichTextSpan
 import com.example.any_recording.data.RichTextValidator
+import com.example.any_recording.data.applyRichTextValueChange
+import com.example.any_recording.data.replaceRichTextRange
 
 private enum class EditorToolbar { DEFAULT, TEXT, LAYOUT }
 
@@ -64,123 +87,129 @@ fun SingleLineRichTextEditor(
     onChange: (RichTextDocument) -> Unit,
     onPickImage: () -> Unit,
     hasImage: Boolean,
+    canAddImage: Boolean = true,
     onRemoveImage: () -> Unit
 ) {
-    val singleBlock = remember(document) { document.asSingleEditableBlock().blocks.single() }
+    val context = LocalContext.current
+    val clipboard = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    val singleBlock = document.asSingleEditableBlock().blocks.single()
     var fieldValue by remember { mutableStateOf(TextFieldValue(singleBlock.text)) }
     var toolbar by remember { mutableStateOf(EditorToolbar.DEFAULT) }
     var linkDialog by remember { mutableStateOf(false) }
     var colorDialog by remember { mutableStateOf(false) }
+    var clearDialog by remember { mutableStateOf(false) }
     var inputValue by remember { mutableStateOf("") }
 
     LaunchedEffect(singleBlock.text) {
-        if (fieldValue.text != singleBlock.text) {
-            fieldValue = fieldValue.copy(text = singleBlock.text, selection = fieldValue.selection.coerceIn(0, singleBlock.text.length))
-        }
+        if (fieldValue.text != singleBlock.text) fieldValue = fieldValue.copy(text = singleBlock.text, selection = fieldValue.selection.coerceIn(0, singleBlock.text.length))
     }
 
-    fun updateBlock(block: RichTextBlock) {
-        onChange(RichTextDocument(blocks = listOf(block)).normalized())
+    fun updateBlock(block: RichTextBlock) = onChange(RichTextDocument(blocks = listOf(block)).normalized())
+    fun replaceSelection(replacement: String) {
+        val updated = replaceRichTextRange(singleBlock, fieldValue.selection.start, fieldValue.selection.end, replacement)
+        val cursor = minOf(fieldValue.selection.start, fieldValue.selection.end) + replacement.length
+        fieldValue = TextFieldValue(updated.text, TextRange(cursor))
+        updateBlock(updated)
     }
-
     fun updateSelectedSpan(transform: (RichTextSpan) -> RichTextSpan) {
-        val start = minOf(fieldValue.selection.start, fieldValue.selection.end)
-        val end = maxOf(fieldValue.selection.start, fieldValue.selection.end)
+        val start = minOf(fieldValue.selection.start, fieldValue.selection.end); val end = maxOf(fieldValue.selection.start, fieldValue.selection.end)
         if (start >= end) return
-        val currentBlock = document.asSingleEditableBlock().blocks.single()
-        val nextSpan = (currentBlock.spans.firstOrNull { it.start <= start && it.end >= end }
-            ?: RichTextSpan(start, end)).copy(start = start, end = end).let(transform)
-            .normalizedFor(currentBlock.text) ?: return
-        val retained = currentBlock.spans.filterNot { it.start < end && it.end > start }
-        updateBlock(currentBlock.copy(spans = (retained + nextSpan).sortedBy { it.start }))
+        val next = (singleBlock.spans.firstOrNull { it.start <= start && it.end >= end } ?: RichTextSpan(start, end))
+            .copy(start = start, end = end).let(transform).normalizedFor(singleBlock.text) ?: return
+        updateBlock(singleBlock.copy(spans = (singleBlock.spans.filterNot { it.start < end && it.end > start } + next).sortedBy { it.start }))
     }
+    fun copySelection(cut: Boolean) {
+        if (fieldValue.selection.collapsed) return
+        val start = minOf(fieldValue.selection.start, fieldValue.selection.end); val end = maxOf(fieldValue.selection.start, fieldValue.selection.end)
+        clipboard.setPrimaryClip(sensitiveClip(fieldValue.text.substring(start, end)))
+        if (cut) replaceSelection("")
+    }
+
+    val textStyle = when (singleBlock.type) {
+        RichTextBlockType.TITLE -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+        RichTextBlockType.SUBHEADING -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+        else -> MaterialTheme.typography.bodyLarge
+    }.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = when (singleBlock.alignment) {
+        RichTextAlignment.START -> TextAlign.Start; RichTextAlignment.CENTER -> TextAlign.Center; RichTextAlignment.END -> TextAlign.End
+    })
 
     Column {
-        Text("富文本正文", style = MaterialTheme.typography.labelLarge)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
+        Text("文本内容", style = MaterialTheme.typography.labelLarge)
+        Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column {
                 BasicTextField(
                     value = fieldValue,
                     onValueChange = { changed ->
+                        val updated = applyRichTextValueChange(singleBlock, fieldValue.text, changed.text)
                         fieldValue = changed
-                        val current = document.asSingleEditableBlock().blocks.single()
-                        updateBlock(current.copy(text = changed.text))
+                        updateBlock(updated)
                     },
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 132.dp).padding(12.dp),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 264.dp).padding(12.dp),
+                    textStyle = textStyle,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { innerTextField ->
-                        Box {
-                            if (fieldValue.text.isEmpty()) Text("输入正文…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                            innerTextField()
-                        }
-                    }
+                    visualTransformation = RichTextVisualTransformation(singleBlock),
+                    decorationBox = { inner -> Box { if (fieldValue.text.isEmpty()) Text("输入正文…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = textStyle); inner() } }
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(56.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.Start
-                ) {
+                Row(Modifier.fillMaxWidth().height(56.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Start) {
                     when (toolbar) {
                         EditorToolbar.DEFAULT -> {
-                            IconButton(onClick = { toolbar = EditorToolbar.TEXT }) { Icon(Icons.Default.Title, "文字样式") }
-                            IconButton(onClick = { toolbar = EditorToolbar.LAYOUT }) { Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, "段落与列表") }
-                            IconButton(onClick = { inputValue = selectedSpan(document, fieldValue)?.link.orEmpty(); linkDialog = true }) { Icon(Icons.Default.InsertLink, "链接") }
-                            IconButton(onClick = onPickImage) { Icon(Icons.Default.AddPhotoAlternate, "选择图片") }
-                            if (hasImage) IconButton(onClick = onRemoveImage) { Icon(Icons.Default.ImageNotSupported, "删除图片") }
+                            IconButton({ toolbar = EditorToolbar.TEXT }) { Icon(Icons.Default.Title, "文字样式") }
+                            IconButton({ toolbar = EditorToolbar.LAYOUT }) { Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, "段落与列表") }
+                            IconButton({ fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length)) }) { Icon(Icons.Default.SelectAll, "全选文本") }
+                            IconButton({ copySelection(true) }, enabled = !fieldValue.selection.collapsed) { Icon(Icons.Default.ContentCut, "剪切选区") }
+                            IconButton({ copySelection(false) }, enabled = !fieldValue.selection.collapsed) { Icon(Icons.Default.ContentCopy, "复制选区") }
+                            IconButton({ clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.let(::replaceSelection) }, enabled = clipboard.hasPrimaryClip()) { Icon(Icons.Default.ContentPaste, "粘贴纯文本") }
+                            IconButton({ clearDialog = true }, enabled = fieldValue.text.isNotEmpty()) { Icon(Icons.Default.DeleteSweep, "清理文本") }
+                            IconButton({ inputValue = selectedSpan(document, fieldValue)?.link.orEmpty(); linkDialog = true }) { Icon(Icons.Default.InsertLink, "链接") }
+                            IconButton(onPickImage, enabled = canAddImage) { Icon(Icons.Default.AddPhotoAlternate, if (canAddImage) "选择图片" else "最多添加 9 张图片") }
+                            if (hasImage) IconButton(onRemoveImage) { Icon(Icons.Default.ImageNotSupported, "删除图片") }
                         }
                         EditorToolbar.TEXT -> {
-                            IconButton(onClick = { toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(type = RichTextBlockType.PARAGRAPH)) }) { Text("¶") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(type = RichTextBlockType.TITLE)) }) { Text("H1") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(type = RichTextBlockType.SUBHEADING)) }) { Text("H2") }
-                            IconButton(onClick = { updateSelectedSpan { it.copy(bold = !it.bold) } }) { Icon(Icons.Default.FormatBold, "粗体") }
-                            IconButton(onClick = { updateSelectedSpan { it.copy(italic = !it.italic) } }) { Icon(Icons.Default.FormatItalic, "斜体") }
-                            IconButton(onClick = { updateSelectedSpan { it.copy(underline = !it.underline) } }) { Icon(Icons.Default.FormatUnderlined, "下划线") }
-                            IconButton(onClick = { inputValue = selectedSpan(document, fieldValue)?.color.orEmpty(); colorDialog = true }) { Icon(Icons.Default.FormatColorText, "文字颜色") }
+                            IconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.PARAGRAPH)) }) { Text("¶") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.TITLE)) }) { Text("H1") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.SUBHEADING)) }) { Text("H2") }
+                            IconButton({ updateSelectedSpan { it.copy(bold = !it.bold) } }) { Icon(Icons.Default.FormatBold, "粗体") }
+                            IconButton({ updateSelectedSpan { it.copy(italic = !it.italic) } }) { Icon(Icons.Default.FormatItalic, "斜体") }
+                            IconButton({ updateSelectedSpan { it.copy(underline = !it.underline) } }) { Icon(Icons.Default.FormatUnderlined, "下划线") }
+                            IconButton({ inputValue = selectedSpan(document, fieldValue)?.color.orEmpty(); colorDialog = true }) { Icon(Icons.Default.FormatColorText, "文字颜色") }
                         }
                         EditorToolbar.LAYOUT -> {
-                            IconButton(onClick = { toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(type = RichTextBlockType.UNORDERED_LIST)) }) { Text("•") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(type = RichTextBlockType.ORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "有序列表") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(alignment = RichTextAlignment.START)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "左对齐") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(alignment = RichTextAlignment.CENTER)) }) { Icon(Icons.Default.FormatAlignCenter, "居中") }
-                            IconButton(onClick = { updateBlock(document.asSingleEditableBlock().blocks.single().copy(alignment = RichTextAlignment.END)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignRight, "右对齐") }
+                            IconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.UNORDERED_LIST)) }) { Text("•") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.ORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "有序列表") }
+                            IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.START)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "左对齐") }
+                            IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.CENTER)) }) { Icon(Icons.Default.FormatAlignCenter, "居中") }
+                            IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.END)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignRight, "右对齐") }
                         }
                     }
                 }
             }
         }
-        Text("格式信息会保存；编辑区以纯文本显示，不提供所见即所得预览。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("格式会在编辑区域实时显示；链接编辑时仅显示样式。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    if (linkDialog) {
-        AlertDialog(
-            onDismissRequest = { linkDialog = false },
-            title = { Text("设置链接") },
-            text = { OutlinedTextField(inputValue, { inputValue = it }, label = { Text("http(s)://…") }, singleLine = true, keyboardOptions = KeyboardOptions.Default) },
-            confirmButton = { TextButton(onClick = { if (RichTextValidator.isSafeLink(inputValue)) updateSelectedSpan { it.copy(link = inputValue) }; linkDialog = false }) { Text("应用") } },
-            dismissButton = { TextButton(onClick = { linkDialog = false }) { Text("取消") } }
-        )
-    }
-    if (colorDialog) {
-        AlertDialog(
-            onDismissRequest = { colorDialog = false },
-            title = { Text("设置文字颜色") },
-            text = { OutlinedTextField(inputValue, { inputValue = it }, label = { Text("#RRGGBB") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (RichTextValidator.isSafeColor(inputValue)) updateSelectedSpan { it.copy(color = inputValue) }; colorDialog = false }) { Text("应用") } },
-            dismissButton = { TextButton(onClick = { colorDialog = false }) { Text("取消") } }
-        )
-    }
+    if (clearDialog) AlertDialog(onDismissRequest = { clearDialog = false }, title = { Text("清理全部文本？") }, text = { Text("将清空正文及文字格式，已添加图片不会删除。") }, confirmButton = { TextButton({ fieldValue = TextFieldValue(""); updateBlock(singleBlock.copy(text = "", spans = emptyList())); clearDialog = false }) { Text("清理") } }, dismissButton = { TextButton({ clearDialog = false }) { Text("取消") } })
+    if (linkDialog) AlertDialog(onDismissRequest = { linkDialog = false }, title = { Text("设置链接") }, text = { OutlinedTextField(inputValue, { inputValue = it }, label = { Text("http(s)://…") }, singleLine = true, keyboardOptions = KeyboardOptions.Default) }, confirmButton = { TextButton({ if (RichTextValidator.isSafeLink(inputValue)) updateSelectedSpan { it.copy(link = inputValue) }; linkDialog = false }) { Text("应用") } }, dismissButton = { TextButton({ linkDialog = false }) { Text("取消") } })
+    if (colorDialog) AlertDialog(onDismissRequest = { colorDialog = false }, title = { Text("设置文字颜色") }, text = { OutlinedTextField(inputValue, { inputValue = it }, label = { Text("#RRGGBB") }, singleLine = true) }, confirmButton = { TextButton({ if (RichTextValidator.isSafeColor(inputValue)) updateSelectedSpan { it.copy(color = inputValue) }; colorDialog = false }) { Text("应用") } }, dismissButton = { TextButton({ colorDialog = false }) { Text("取消") } })
+}
+
+private class RichTextVisualTransformation(private val block: RichTextBlock) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText = TransformedText(buildAnnotatedString {
+        append(text.text)
+        block.spans.forEach { span ->
+            val start = span.start.coerceIn(0, text.length); val end = span.end.coerceIn(start, text.length)
+            addStyle(SpanStyle(fontWeight = if (span.bold) FontWeight.Bold else null, fontStyle = if (span.italic) FontStyle.Italic else null, textDecoration = if (span.underline || span.link != null) TextDecoration.Underline else null, color = span.color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: Color.Unspecified), start, end)
+        }
+    }, OffsetMapping.Identity)
+}
+
+private fun sensitiveClip(text: String): ClipData = ClipData.newPlainText("便签内容", text).also { clip ->
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
 }
 
 private fun selectedSpan(document: RichTextDocument, value: TextFieldValue): RichTextSpan? {
-    val start = minOf(value.selection.start, value.selection.end)
-    val end = maxOf(value.selection.start, value.selection.end)
+    val start = minOf(value.selection.start, value.selection.end); val end = maxOf(value.selection.start, value.selection.end)
     return if (start < end) document.asSingleEditableBlock().blocks.single().spans.firstOrNull { it.start <= start && it.end >= end } else null
 }
-
 private fun TextRange.coerceIn(min: Int, max: Int): TextRange = TextRange(start.coerceIn(min, max), end.coerceIn(min, max))

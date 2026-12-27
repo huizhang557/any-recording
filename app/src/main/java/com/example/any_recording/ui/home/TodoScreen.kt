@@ -43,8 +43,7 @@ fun TodoScreen(
     onNavigateToNotes: () -> Unit,
     onNavigateToFavorites: () -> Unit,
     browserEnabled: Boolean,
-    onNavigateToBrowser: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToBrowser: () -> Unit
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("待办") }) },
@@ -54,9 +53,9 @@ fun TodoScreen(
                 onNotes = onNavigateToNotes,
                 onFavorites = onNavigateToFavorites,
                 onTodo = {},
+                onBilling = {},
                 browserEnabled = browserEnabled,
-                onBrowser = onNavigateToBrowser,
-                onSettings = onNavigateToSettings
+                onBrowser = onNavigateToBrowser
             )
         }
     ) { paddingValues ->

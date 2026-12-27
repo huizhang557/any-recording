@@ -4,11 +4,14 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
@@ -62,21 +66,27 @@ import com.example.any_recording.data.RichTextDocument
 import com.example.any_recording.data.RichTextJsonCodec
 import com.example.any_recording.data.RichTextSpan
 import com.example.any_recording.data.RichTextValidator
+import com.example.any_recording.ui.home.NewFolderDialog
 import com.example.any_recording.ui.home.formatRecordDate
 import com.example.any_recording.ui.home.SafeImagePreview
 import java.util.Calendar
 
 private data class EditableField(val key: String, val value: String, val sensitive: Boolean, val id: Long = 0)
 
+private const val MAX_RECORD_IMAGES = 9
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<Folder>, selectedImageUri: String?, onPickImage: () -> Unit, onSave: (Record, List<RecordField>) -> Unit, onBack: () -> Unit) {
+fun EditScreen(initial: Record, initialFields: List<RecordField>, initialImageUris: List<String>, folders: List<Folder>, selectedImageUris: List<String>, onPickImage: () -> Unit, onAddFolder: (String, String?, (Long) -> Unit) -> Unit, onSave: (Record, List<RecordField>, List<String>) -> Unit, onBack: () -> Unit) {
     var record by remember(initial.id) { mutableStateOf(initial) }
     var document by remember(initial.id) { mutableStateOf(RichTextJsonCodec.decodeOrPlainText(initial.richTextJson, initial.note)) }
     var recordEdited by remember(initial.id) { mutableStateOf(false) }
     val fields = remember(initial.id) { mutableStateListOf<EditableField>() }
+    val imageUris = remember(initial.id) { mutableStateListOf<String>() }
+    var imagesEdited by remember(initial.id) { mutableStateOf(false) }
     var fieldsEdited by remember(initial.id) { mutableStateOf(false) }
     var foldersExpanded by remember { mutableStateOf(false) }
+    var newFolderDialog by remember { mutableStateOf(false) }
     var lockEnabled by remember(initial.id) { mutableStateOf(initial.locked) }
     var lockPassword by remember(initial.id) { mutableStateOf("") }
     var lockConfirmation by remember(initial.id) { mutableStateOf("") }
@@ -86,8 +96,21 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
     val lockPasswordValid = !lockEnabled ||
         (initial.locked && lockPassword.isBlank()) ||
         (lockPassword.length >= 4 && lockPassword == lockConfirmation)
+    val lockNeedsPassword = lockEnabled && !initial.locked && lockPassword.isBlank()
 
-    LaunchedEffect(selectedImageUri) { selectedImageUri?.let { record = record.copy(imageUri = it); recordEdited = true } }
+    LaunchedEffect(selectedImageUris) {
+        val additions = selectedImageUris.filter { it !in imageUris }.take((MAX_RECORD_IMAGES - imageUris.size).coerceAtLeast(0))
+        if (additions.isNotEmpty()) {
+            imageUris.addAll(additions)
+            imagesEdited = true
+        }
+    }
+    LaunchedEffect(initialImageUris) {
+        if (!imagesEdited) {
+            imageUris.clear()
+            imageUris.addAll(initialImageUris.take(MAX_RECORD_IMAGES))
+        }
+    }
     LaunchedEffect(initial) { if (!recordEdited) { record = initial; document = RichTextJsonCodec.decodeOrPlainText(initial.richTextJson, initial.note) } }
     LaunchedEffect(initialFields) {
         if (!fieldsEdited) {
@@ -116,7 +139,11 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
                 )
             }
         }
-        onSave(lockedRecord.copy(note = safeDocument.plainText(), richTextJson = RichTextJsonCodec.encode(safeDocument)), fields.filter { it.key.isNotBlank() }.mapIndexed { index, field -> RecordField(field.id, record.id, field.key.trim(), field.value, field.sensitive, index) })
+        onSave(
+            lockedRecord.copy(note = safeDocument.plainText(), richTextJson = RichTextJsonCodec.encode(safeDocument), imageUri = imageUris.firstOrNull()),
+            fields.filter { it.key.isNotBlank() }.mapIndexed { index, field -> RecordField(field.id, record.id, field.key.trim(), field.value, field.sensitive, index) },
+            imageUris.toList()
+        )
     }
     fun selectDateTime() {
         val calendar = Calendar.getInstance(); record.dueAt?.let(calendar::setTimeInMillis)
@@ -129,10 +156,30 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
         Column(Modifier.padding(paddingValues).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorSectionCard("内容") {
                 OutlinedTextField(record.title, { updateRecord(record.copy(title = it)) }, Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true)
-                SingleLineRichTextEditor(document, { document = it }, onPickImage, record.imageUri != null, { updateRecord(record.copy(imageUri = null)) })
-                record.imageUri?.let { imageUri -> SafeImagePreview(imageUri, Modifier.fillMaxWidth().height(180.dp)) }
+                SingleLineRichTextEditor(document, { document = it }, onPickImage, imageUris.isNotEmpty(), imageUris.size < MAX_RECORD_IMAGES, { imageUris.clear(); imagesEdited = true })
+                if (imageUris.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        imageUris.forEach { imageUri ->
+                            Box(Modifier.size(180.dp)) {
+                                SafeImagePreview(imageUri, Modifier.fillMaxWidth().height(180.dp))
+                                IconButton(
+                                    onClick = { imageUris.remove(imageUri); imagesEdited = true },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) { Icon(Icons.Default.Delete, "删除这张图片") }
+                            }
+                        }
+                    }
+                }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (imageUris.size >= MAX_RECORD_IMAGES) "最多添加 $MAX_RECORD_IMAGES 张图片" else "已添加 ${imageUris.size}/$MAX_RECORD_IMAGES 张图片",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (imageUris.size >= MAX_RECORD_IMAGES) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("照片不参与数据迁移", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
-            OrganizationSection(record, folders, foldersExpanded, { foldersExpanded = it }, ::updateRecord, ::selectDateTime)
+            OrganizationSection(record, folders, foldersExpanded, { foldersExpanded = it }, ::updateRecord, ::selectDateTime, { newFolderDialog = true })
             AccessLockSection(
                 lockEnabled = lockEnabled,
                 onLockEnabledChange = { lockEnabled = it },
@@ -141,11 +188,21 @@ fun EditScreen(initial: Record, initialFields: List<RecordField>, folders: List<
                 confirmation = lockConfirmation,
                 onConfirmationChange = { lockConfirmation = it; lockValidationError = false },
                 hasExistingLock = initial.locked,
-                validationError = lockValidationError
+                validationError = lockValidationError,
+                lockNeedsPassword = lockNeedsPassword
             )
             CustomFieldsSection(fields, { fieldsEdited = true; fields.add(EditableField("", "", false)) }, { index, field -> fieldsEdited = true; fields[index] = field }, { index -> fieldsEdited = true; fields.removeAt(index) })
         }
     }
+    if (newFolderDialog) NewFolderDialog(
+        onDismiss = { newFolderDialog = false },
+        onCreate = { name, password ->
+            onAddFolder(name, password) { newId ->
+                updateRecord(record.copy(folderId = newId))
+                newFolderDialog = false
+            }
+        }
+    )
 }
 
 @Composable
@@ -197,9 +254,12 @@ private fun alignmentLabel(alignment: RichTextAlignment): String = when (alignme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OrganizationSection(record: Record, folders: List<Folder>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, onRecordChange: (Record) -> Unit, onSelectDateTime: () -> Unit) {
+private fun OrganizationSection(record: Record, folders: List<Folder>, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, onRecordChange: (Record) -> Unit, onSelectDateTime: () -> Unit, onAddFolder: () -> Unit) {
     EditorSectionCard("整理与提醒") {
-        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = onExpandedChange) { OutlinedTextField(folders.firstOrNull { it.id == record.folderId }?.name ?: "未分类", {}, Modifier.menuAnchor().fillMaxWidth(), readOnly = true, label = { Text("文件夹") }, leadingIcon = { Icon(Icons.Default.Folder, "选择文件夹") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) }); ExposedDropdownMenu(expanded, { onExpandedChange(false) }) { DropdownMenuItem({ Text("未分类") }, { onRecordChange(record.copy(folderId = null)); onExpandedChange(false) }); folders.forEach { folder -> DropdownMenuItem({ Text(folder.name) }, { onRecordChange(record.copy(folderId = folder.id)); onExpandedChange(false) }) } } }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = onExpandedChange, modifier = Modifier.weight(1f)) { OutlinedTextField(folders.firstOrNull { it.id == record.folderId }?.name ?: "未分类", {}, Modifier.menuAnchor().fillMaxWidth(), readOnly = true, label = { Text("文件夹") }, leadingIcon = { Icon(Icons.Default.Folder, "选择文件夹") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) }); ExposedDropdownMenu(expanded, { onExpandedChange(false) }) { DropdownMenuItem({ Text("未分类") }, { onRecordChange(record.copy(folderId = null)); onExpandedChange(false) }); folders.forEach { folder -> DropdownMenuItem({ Text(folder.name) }, { onRecordChange(record.copy(folderId = folder.id)); onExpandedChange(false) }) } } }
+            IconButton(onClick = onAddFolder) { Icon(Icons.Default.CreateNewFolder, "快速新建文件夹") }
+        }
         CheckRow("加入待办", record.isTodo) { onRecordChange(record.copy(isTodo = it)) }
         CheckRow("启用本地到期通知", record.reminderEnabled) { onRecordChange(record.copy(reminderEnabled = it)) }
         FilledTonalButton(onClick = onSelectDateTime, enabled = record.reminderEnabled, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CalendarToday, null); Text(record.dueAt?.let { "到期：${formatRecordDate(it)}" } ?: "选择日期和时间", Modifier.padding(start = 8.dp)) }
@@ -215,7 +275,8 @@ private fun AccessLockSection(
     confirmation: String,
     onConfirmationChange: (String) -> Unit,
     hasExistingLock: Boolean,
-    validationError: Boolean
+    validationError: Boolean,
+    lockNeedsPassword: Boolean
 ) {
     EditorSectionCard("访问锁") {
         CheckRow("启用访问锁", lockEnabled, onLockEnabledChange)
@@ -229,7 +290,10 @@ private fun AccessLockSection(
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 singleLine = true,
                 isError = validationError && password.length < 4,
-                supportingText = { if (validationError && password.length < 4) Text("访问锁密码至少需要 4 位") }
+                supportingText = {
+                    if (validationError && password.length < 4) Text("访问锁密码至少需要 4 位")
+                    else if (lockNeedsPassword) Text("勾选访问锁后必须设置至少 4 位密码才能保存")
+                }
             )
             if (password.isNotBlank() || !hasExistingLock) {
                 OutlinedTextField(
@@ -240,7 +304,10 @@ private fun AccessLockSection(
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     isError = validationError && password != confirmation,
-                    supportingText = { if (validationError && password != confirmation) Text("两次输入的密码不一致") }
+                    supportingText = {
+                        if (validationError && password != confirmation) Text("两次输入的密码不一致")
+                        else if (lockNeedsPassword) Text("请再次输入密码进行确认")
+                    }
                 )
             }
         }

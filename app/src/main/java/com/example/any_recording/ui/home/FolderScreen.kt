@@ -1,7 +1,6 @@
 package com.example.any_recording.ui.home
 
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
@@ -47,11 +45,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.Folder
@@ -72,15 +67,10 @@ fun FolderScreen(
     var folderName by remember { mutableStateOf("") }
     val displayFolders = remember { mutableStateListOf<Folder>() }
     val listState = rememberLazyListState()
-    var draggingFolderId by remember { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember { mutableStateOf(0f) }
-    var draggedCenterY by remember { mutableStateOf(0f) }
 
     LaunchedEffect(folders) {
-        if (draggingFolderId == null) {
-            displayFolders.clear()
-            displayFolders.addAll(folders)
-        }
+        displayFolders.clear()
+        displayFolders.addAll(folders)
     }
 
     fun beginAddingFolder() {
@@ -100,75 +90,63 @@ fun FolderScreen(
         if (folders.isEmpty()) {
             EmptyFolderState(Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp), ::beginAddingFolder)
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(displayFolders, key = { _, folder -> folder.id }) { index, folder ->
-                    FolderListCard(
-                        folder = folder,
-                        index = index,
-                        totalCount = displayFolders.size,
-                        onMoveUp = { moveFolder(displayFolders, index, index - 1, onMove) },
-                        onMoveDown = { moveFolder(displayFolders, index, index + 1, onMove) },
-                        dragging = draggingFolderId == folder.id,
-                        dragOffsetY = if (draggingFolderId == folder.id) dragOffsetY else 0f,
-                        onDragStart = {
-                            draggingFolderId = folder.id
-                            draggedCenterY = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == folder.id }
-                                ?.let { it.offset + it.size / 2f } ?: 0f
-                            dragOffsetY = 0f
-                        },
-                        onDrag = { delta ->
-                            val currentIndex = displayFolders.indexOfFirst { it.id == folder.id }
-                            if (currentIndex >= 0) {
-                                draggedCenterY += delta
-                                val targetInfo = listState.layoutInfo.visibleItemsInfo
-                                    .asSequence()
-                                    .filter { it.key != folder.id }
-                                    .minByOrNull { info -> abs(info.offset + info.size / 2f - draggedCenterY) }
-                                if (targetInfo != null && targetInfo.index in displayFolders.indices && targetInfo.index != currentIndex) {
-                                    val moved = displayFolders.removeAt(currentIndex)
-                                    displayFolders.add(targetInfo.index, moved)
-                                    draggedCenterY = targetInfo.offset + targetInfo.size / 2f
-                                }
-                                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == folder.id }?.let { info ->
-                                    dragOffsetY = draggedCenterY - (info.offset + info.size / 2f)
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            val finalIndex = displayFolders.indexOfFirst { it.id == folder.id }
-                            val originalIndex = folders.indexOfFirst { it.id == folder.id }
-                            if (finalIndex >= 0 && finalIndex != originalIndex) onMove(folder, finalIndex)
-                            draggingFolderId = null
-                            dragOffsetY = 0f
-                            draggedCenterY = 0f
-                        },
-                        onRename = { folderName = folder.name; editingFolder = folder },
-                        onDelete = { deletingFolder = folder }
-                    )
+            Box(Modifier.fillMaxSize().padding(paddingValues)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(displayFolders, key = { _, folder -> folder.id }) { index, folder ->
+                        FolderListCard(
+                            folder = folder,
+                            index = index,
+                            totalCount = displayFolders.size,
+                            onMoveUp = { moveFolder(displayFolders, index, index - 1, onMove) },
+                            onMoveDown = { moveFolder(displayFolders, index, index + 1, onMove) },
+                            onRename = { folderName = folder.name; editingFolder = folder },
+                            onDelete = { deletingFolder = folder }
+                        )
+                    }
+                }
+                if (listState.layoutInfo.totalItemsCount > listState.layoutInfo.visibleItemsInfo.size) {
+                    Canvas(Modifier.align(Alignment.CenterEnd).fillMaxSize().padding(vertical = 12.dp)) {
+                        val trackHeight = size.height
+                        val total = listState.layoutInfo.totalItemsCount.coerceAtLeast(1)
+                        val visible = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                        val thumbHeight = (trackHeight * visible / total).coerceAtLeast(32.dp.toPx())
+                        val travel = (trackHeight - thumbHeight).coerceAtLeast(0f)
+                        val firstIndex = listState.firstVisibleItemIndex
+                        val top = travel * firstIndex / (total - visible).coerceAtLeast(1)
+                        drawRoundRect(
+                            color = androidx.compose.ui.graphics.Color(0x7765558F),
+                            topLeft = androidx.compose.ui.geometry.Offset(size.width - 4.dp.toPx(), top),
+                            size = androidx.compose.ui.geometry.Size(4.dp.toPx(), thumbHeight),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+                        )
+                    }
                 }
             }
         }
     }
 
-    editingFolder?.let { folder ->
+    if (editingFolder?.id == 0L) {
+        NewFolderDialog(
+            onDismiss = { editingFolder = null },
+            onCreate = { name, password -> onAdd(name, password); editingFolder = null }
+        )
+    } else editingFolder?.let { folder ->
         FolderNameDialog(
             folder = folder,
             name = folderName,
             onNameChange = { folderName = it },
             onDismiss = { editingFolder = null },
             onSave = { name, passwordChange ->
-                if (folder.id == 0L) onAdd(name, passwordChange.password) else {
-                    val locked = passwordChange != PasswordChange.Remove && (folder.locked || passwordChange is PasswordChange.Set)
-                    val password = when (passwordChange) {
-                        is PasswordChange.Set -> passwordChange.value
-                        PasswordChange.Remove, PasswordChange.Unchanged -> null
-                    }
-                    onSaveFolder(folder, name, locked, password)
+                val locked = passwordChange != PasswordChange.Remove && (folder.locked || passwordChange is PasswordChange.Set)
+                val password = when (passwordChange) {
+                    is PasswordChange.Set -> passwordChange.value
+                    PasswordChange.Remove, PasswordChange.Unchanged -> null
                 }
+                onSaveFolder(folder, name, locked, password)
                 editingFolder = null
             }
         )
@@ -199,46 +177,16 @@ private fun FolderListCard(
     totalCount: Int,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    dragging: Boolean,
-    dragOffsetY: Float,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().graphicsLayer {
-            translationY = dragOffsetY
-            shadowElevation = if (dragging) 8.dp.toPx() else 0f
-        }.pointerInput(folder.id) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                var totalY = 0f
-                var started = false
-                do {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    val delta = change.positionChange()
-                    totalY += delta.y
-                    if (!started && abs(totalY) > viewConfiguration.touchSlop) {
-                        started = true
-                        onDragStart()
-                    }
-                    if (started) {
-                        change.consume()
-                        onDrag(delta.y)
-                    }
-                } while (event.changes.any { it.pressed })
-                if (started) onDragEnd()
-            }
-        },
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         ListItem(
             headlineContent = { Text(folder.name) },
             supportingContent = if (folder.locked) ({ Text("已启用访问锁") }) else null,
-            leadingContent = { Icon(Icons.Default.Folder, "文件夹：${folder.name}", tint = MaterialTheme.colorScheme.primary) },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (folder.locked) Icon(Icons.Default.Lock, "访问锁已启用")
@@ -250,7 +198,6 @@ private fun FolderListCard(
                     }
                     IconButton(onClick = onRename) { Icon(Icons.Default.Edit, "编辑${folder.name}") }
                     IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除${folder.name}") }
-                    Icon(Icons.Default.DragHandle, contentDescription = "拖动排序${folder.name}")
                 }
             }
         )
@@ -281,6 +228,18 @@ private sealed interface PasswordChange {
 }
 
 @Composable
+fun NewFolderDialog(onDismiss: () -> Unit, onCreate: (String, String?) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    FolderNameDialog(
+        folder = Folder(name = ""),
+        name = name,
+        onNameChange = { name = it },
+        onDismiss = onDismiss,
+        onSave = { folderName, passwordChange -> onCreate(folderName, passwordChange.password) }
+    )
+}
+
+@Composable
 private fun FolderNameDialog(
     folder: Folder,
     name: String,
@@ -304,8 +263,9 @@ private fun FolderNameDialog(
                 }
                 Text("访问锁仅限制界面访问，数据库内容仍为明文，未加密。", style = MaterialTheme.typography.bodySmall)
                 if (lockEnabled) {
-                    OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (folder.locked) "新密码（留空保留原密码）" else "访问锁密码") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                    if (password.isNotBlank() || !folder.locked) OutlinedTextField(confirmation, { confirmation = it }, Modifier.fillMaxWidth(), label = { Text("确认密码") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, isError = password.isNotBlank() && password != confirmation)
+                    OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (folder.locked) "新密码（留空保留原密码）" else "访问锁密码") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, isError = !folder.locked && password.length < 4, supportingText = { if (!folder.locked && password.length < 4) Text("启用访问锁必须设置至少 4 位密码") })
+                    if (password.isNotBlank() || !folder.locked) OutlinedTextField(confirmation, { confirmation = it }, Modifier.fillMaxWidth(), label = { Text("确认密码") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, isError = password.isNotBlank() && password != confirmation, supportingText = { if (password.isNotBlank() && password != confirmation) Text("两次输入的密码不一致") })
+                    if (!folder.locked && password.isBlank()) Text("勾选访问锁后必须设置密码，文件夹才能保存。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

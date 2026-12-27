@@ -40,7 +40,11 @@ class SettingsScreenTest {
                     favoriteColor = "#FFFFF0BF",
                     pinnedColor = "#FFD7E8FF",
                     onFavoriteColorChange = {},
-                    onPinnedColorChange = {}
+                    onPinnedColorChange = {},
+                    eyeComfortEnabled = true,
+                    eyeComfortStrength = 0.35f,
+                    onEyeComfortEnabledChange = {},
+                    onEyeComfortStrengthChange = {}
                 )
             }
         }
@@ -51,6 +55,8 @@ class SettingsScreenTest {
         setSettingsContent()
         composeRule.onNodeWithTag("pinned_color_input").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("保存置顶色").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("eye_comfort_settings_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("护眼强度 35%").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_information_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("关于").performScrollTo().assertIsDisplayed()
     }

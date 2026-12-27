@@ -1,6 +1,9 @@
 package com.example.any_recording
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -15,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -42,12 +46,16 @@ import com.example.any_recording.ui.home.HomeScreen
 import com.example.any_recording.ui.home.LicensesScreen
 import com.example.any_recording.ui.home.NoteDetailScreen
 import com.example.any_recording.ui.home.PrivacyScreen
+import com.example.any_recording.ui.home.QrImportPreviewScreen
+import com.example.any_recording.ui.home.QrScannerScreen
 import com.example.any_recording.ui.home.SettingsScreen
 import com.example.any_recording.ui.home.TodoScreen
 import com.example.any_recording.ui.record.EditScreen
+import com.example.any_recording.data.AppNoteQrCodec
+import com.example.any_recording.data.AppNoteQrPayload
 import com.example.any_recording.ui.theme.AnyrecordingTheme
 
-private const val IMAGE_URI_KEY = "imageUri"
+private const val IMAGE_URIS_KEY = "imageUris"
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -77,7 +85,11 @@ private fun ThemedRecordApp(viewModel: RecordViewModel = viewModel(), notificati
     val context = LocalContext.current
     val appearancePreferences = remember(context) { RecordAppearancePreferences(context) }
     val appearanceSettings by appearancePreferences.changes().collectAsStateWithLifecycle(appearancePreferences.current())
-    AnyrecordingTheme(appBackgroundColor = appearanceSettings.appBackgroundColor) {
+    AnyrecordingTheme(
+        appBackgroundColor = appearanceSettings.appBackgroundColor,
+        eyeComfortEnabled = appearanceSettings.eyeComfortEnabled,
+        eyeComfortStrength = appearanceSettings.eyeComfortStrength
+    ) {
         RecordApp(viewModel = viewModel, notificationRecordId = notificationRecordId)
     }
 }
@@ -116,6 +128,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var encryptedImportPassword by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
+    var qrImportPayload by remember { mutableStateOf<AppNoteQrPayload?>(null) }
     val encryptedBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val password = pendingBackupPassword
         if (uri != null && password != null) context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray()) }
@@ -146,11 +159,20 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
         pendingBackupPassword = null
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { navController.currentBackStackEntry?.savedStateHandle?.set(IMAGE_URI_KEY, it.toString()) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
+            navController.currentBackStackEntry?.savedStateHandle?.set<ArrayList<String>>(IMAGE_URIS_KEY, ArrayList(uris.map { it.toString() }))
+        }
     }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) viewModel.reportError("未获得通知权限。请在系统应用设置中允许通知，否则到期提醒不会显示。")
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) navController.navigate("scanner") else viewModel.reportError("未获得相机权限，无法扫一扫。请在系统应用设置中允许相机权限。")
+    }
     androidx.compose.runtime.LaunchedEffect(notificationRecordId) {
         notificationRecordId?.let { recordId ->
             navController.navigate("detail/$recordId") { launchSingleTop = true }
@@ -246,7 +268,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         afterFolderUnlock = { viewModel.updateFilter { current -> current.copy(folderId = folder.id, uncategorizedOnly = false) } }
                     }
                 },
-                appearanceSettings = appearanceSettings
+                appearanceSettings = appearanceSettings,
+                onScan = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) navController.navigate("scanner")
+                    else cameraPermission.launch(Manifest.permission.CAMERA)
+                }
             )
         }
         composable("favorites") {
@@ -262,7 +288,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         afterFolderUnlock = { viewModel.updateFilter { current -> current.copy(folderId = folder.id, uncategorizedOnly = false) } }
                     }
                 },
-                appearanceSettings = appearanceSettings
+                appearanceSettings = appearanceSettings,
+                onScan = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) navController.navigate("scanner")
+                    else cameraPermission.launch(Manifest.permission.CAMERA)
+                }
             )
         }
         composable("todo") {
@@ -275,8 +305,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 { navController.navigateToTopLevel("home") },
                 { navController.navigateToTopLevel("favorites") },
                 browserSettings.enabled,
-                { navController.navigateToTopLevel("browser") },
-                { navController.navigateToTopLevel("settings") }
+                { navController.navigateToTopLevel("browser") }
             )
         }
         composable("browser") {
@@ -301,16 +330,14 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onPinnedColorChange = appearancePreferences::updatePinnedColor,
                 onRegularColorChange = appearancePreferences::updateRegularColor,
                 appBackgroundColor = appearanceSettings.appBackgroundColor,
-                onAppBackgroundColorChange = appearancePreferences::updateAppBackgroundColor
+                onAppBackgroundColorChange = appearancePreferences::updateAppBackgroundColor,
+                onResetAppBackgroundColor = appearancePreferences::resetAppBackgroundColor,
+                onResetNoteBackgroundColors = appearancePreferences::resetNoteBackgroundColors,
+                eyeComfortEnabled = appearanceSettings.eyeComfortEnabled,
+                eyeComfortStrength = appearanceSettings.eyeComfortStrength,
+                onEyeComfortEnabledChange = appearancePreferences::updateEyeComfortEnabled,
+                onEyeComfortStrengthChange = appearancePreferences::updateEyeComfortStrength
 
-            )
-        }
-        composable("reminder-settings") {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { navController.popBackStack() },
-                title = { Text("提醒设置") },
-                text = { Text("提醒由每条便签的到期时间和提前提醒设置控制，并通过本机通知发送。全局设置不会覆盖已有便签提醒。") },
-                confirmButton = { TextButton(onClick = { navController.popBackStack() }) { Text("知道了") } }
             )
         }
         composable("about") {
@@ -329,7 +356,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 preview = backupPreview,
                 onCreateEncryptedBackup = { password ->
                     pendingBackupPassword = password
-                    encryptedBackupExport.launch("any-recording-backup.anyrecording")
+                    encryptedBackupExport.launch("any-recording-backup.anyrec")
                 },
                 onCreatePlainBackup = { plainBackupExport.launch("any-recording-backup.json") },
                 onOpenBackup = { password ->
@@ -343,26 +370,54 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         composable("folders") {
             FolderScreen(
                 folders = folders,
-                onAdd = viewModel::addFolder,
+                onAdd = { name, password -> viewModel.addFolder(name, password) },
                 onSaveFolder = viewModel::saveFolderSettings,
                 onDelete = viewModel::deleteFolder,
                 onMove = { folder, targetIndex ->
                     val reordered = folders.toMutableList().apply {
-                        remove(folder)
-                        add(targetIndex, folder)
+                        val oldIndex = indexOfFirst { it.id == folder.id }
+                        if (oldIndex >= 0) {
+                            val moved = removeAt(oldIndex)
+                            add(targetIndex.coerceIn(0, size), moved)
+                        }
                     }
                     viewModel.reorderFolders(reordered)
                 },
                 onBack = { navController.popBackStack() }
             )
         }
+        composable("scanner") {
+            QrScannerScreen(
+                onBack = { navController.popBackStack() },
+                onDetected = { raw ->
+                    runCatching { AppNoteQrCodec.decode(raw) }
+                        .onSuccess { qrImportPayload = it; navController.navigate("qr-import") }
+                        .onFailure { viewModel.reportError("不是有效的随手记便签二维码"); navController.popBackStack() }
+                },
+                onInvalid = viewModel::reportError
+            )
+        }
+        composable("qr-import") {
+            qrImportPayload?.let { payload ->
+                QrImportPreviewScreen(payload, { navController.popBackStack() }) {
+                    viewModel.importQr(payload) { recordId ->
+                        qrImportPayload = null
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && payload.reminderEnabled
+                        ) viewModel.reportError("便签已导入，但未获得通知权限，提醒可能不会显示。")
+                        navController.navigate("detail/$recordId") { popUpTo("home") }
+                    }
+                }
+            }
+        }
         composable("detail/{id}") { entry ->
             val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
             val record by viewModel.record(id).collectAsStateWithLifecycle(null)
             val fields by viewModel.fields(id).collectAsStateWithLifecycle(emptyList())
+            val imageUris by viewModel.recordImages(id).collectAsStateWithLifecycle(emptyList())
             record?.let { current ->
                 if (viewModel.isRecordAccessible(current)) {
-                    NoteDetailScreen(current, fields, { navController.popBackStack() }, { navController.navigate("edit/${current.id}") }, { pendingDelete = current }, { viewModel.togglePinned(current) })
+                    NoteDetailScreen(current, fields, imageUris, folders.firstOrNull { it.id == current.folderId }?.name, { navController.popBackStack() }, { navController.navigate("edit/${current.id}") }, { pendingDelete = current })
                 } else {
                     LockedRecordPlaceholder(
                         onUnlock = { requestRecordAccess(current) {} },
@@ -375,21 +430,25 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
             val existing by viewModel.record(id).collectAsStateWithLifecycle(null)
             val fields by viewModel.fields(id).collectAsStateWithLifecycle(emptyList())
-            val pickedImageUri by entry.savedStateHandle.getStateFlow<String?>(IMAGE_URI_KEY, null).collectAsStateWithLifecycle()
+            val imageUris by viewModel.recordImages(id).collectAsStateWithLifecycle(emptyList())
+            val pickedImageUris by entry.savedStateHandle.getStateFlow(IMAGE_URIS_KEY, arrayListOf<String>()).collectAsStateWithLifecycle()
             val initialRecord = existing ?: Record()
             EditScreen(
                 initialRecord,
                 fields,
+                imageUris,
                 folders,
-                pickedImageUri,
+                pickedImageUris,
                 { imagePicker.launch(arrayOf("image/*")) },
-                { record, customFields ->
+                { name, password, onCreated -> viewModel.addFolder(name, password, onCreated) },
+                { record, customFields, savedImageUris ->
                     if (record.reminderEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
                         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
                     ) {
                         notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.save(record, customFields, savedImageUris) { navController.popBackStack() }
                     }
-                    viewModel.save(record, customFields) { navController.popBackStack() }
                 },
                 { navController.popBackStack() }
             )
@@ -408,13 +467,15 @@ private fun HomeRoute(
     viewModel: RecordViewModel,
     onRecordUnlockRequest: (Record) -> Unit,
     onFolderUnlockRequest: (Folder) -> Unit,
-    appearanceSettings: com.example.any_recording.data.RecordAppearanceSettings
+    appearanceSettings: com.example.any_recording.data.RecordAppearanceSettings,
+    onScan: () -> Unit
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("home_preferences", android.content.Context.MODE_PRIVATE) }
+    val recordImages by viewModel.recordImages.collectAsStateWithLifecycle()
     var gridMode by remember { mutableStateOf(preferences.getBoolean("grid_mode", false)) }
     HomeScreen(
-        records = filter.apply(records), folders = folders, filter = filter,
+        records = filter.apply(records), folders = folders, filter = filter, recordImages = recordImages,
         gridMode = gridMode,
         onGridModeChange = { gridMode = it; preferences.edit().putBoolean("grid_mode", it).apply() },
         onFilterChange = { updated -> viewModel.updateFilter { updated.copy(favoritesOnly = isFavorites) } },
@@ -427,11 +488,12 @@ private fun HomeRoute(
         onFolderUnlockRequest = onFolderUnlockRequest,
         onNavigateToNotes = { navController.navigateToTopLevel("home") },
         onNavigateToFavorites = { navController.navigateToTopLevel("favorites") }, onNavigateToTodo = { navController.navigateToTopLevel("todo") },
+        onNavigateToBilling = {},
         onNavigateToSettings = { navController.navigateToTopLevel("settings") },
+        onScan = onScan,
         browserEnabled = browserEnabled,
         onNavigateToBrowser = { navController.navigateToTopLevel("browser") },
         onBatchDelete = viewModel::delete,
-        onReminderSettings = { navController.navigate("reminder-settings") },
         isFavoritesScreen = isFavorites,
         favoriteBackgroundColor = appearanceSettings.favoriteColor,
         pinnedBackgroundColor = appearanceSettings.pinnedColor,

@@ -2,11 +2,15 @@ package com.example.any_recording.ui.home
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -16,11 +20,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -29,10 +34,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -47,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.any_recording.data.AppNoteQrCodec
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordField
 import com.example.any_recording.data.RichTextAlignment
@@ -55,39 +68,80 @@ import com.example.any_recording.data.RichTextBlockType
 import com.example.any_recording.data.RichTextJsonCodec
 import com.example.any_recording.ui.theme.recordBackgroundColor
 import com.example.any_recording.ui.home.formatRecordDate
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteDetailScreen(record: Record, fields: List<RecordField>, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onTogglePinned: () -> Unit) {
+fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<String>, folderName: String?, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val visibleFields = remember { mutableStateMapOf<Long, Boolean>() }
-    Scaffold(topBar = { TopAppBar(title = { Text("便签详情") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }, actions = { IconButton(onClick = onTogglePinned) { Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }; IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") } }) }) { paddingValues ->
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    var shareWarning by remember { mutableStateOf(false) }
+    var qrContent by remember { mutableStateOf<String?>(null) }
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text("便签详情") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
+                actions = {
+                    IconButton(onClick = { shareWarning = true }) { Icon(Icons.Default.Share, "分享便签二维码") }
+                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") }
+                }
+            )
+        }
+    ) { paddingValues ->
         Column(Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            NoteContentCard(record); NoteMetadataCard(record); if (fields.isNotEmpty()) CustomFieldsCard(fields, visibleFields)
+            NoteContentCard(record, imageUris); NoteMetadataCard(record); if (fields.isNotEmpty()) CustomFieldsCard(fields, visibleFields)
         }
     }
+    if (shareWarning) AlertDialog(
+        onDismissRequest = { shareWarning = false }, title = { Text("生成便签二维码？") },
+        text = { Text("二维码包含完整便签、敏感字段和访问锁校验信息，任何获得二维码的人都可读取；图片不会传输。") },
+        confirmButton = { TextButton(onClick = {
+            shareWarning = false
+            runCatching { AppNoteQrCodec.encode(AppNoteQrCodec.fromRecord(record, folderName, fields)) }
+                .onSuccess { qrContent = it }
+                .onFailure { coroutineScope.launch { snackbarHostState.showSnackbar(it.message ?: "内容过长，无法使用单个二维码分享") } }
+        }) { Text("继续") } },
+        dismissButton = { TextButton(onClick = { shareWarning = false }) { Text("取消") } }
+    )
+    qrContent?.let { QrShareDialog(it) { qrContent = null } }
 }
 
-@Composable private fun NoteContentCard(record: Record) { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+@Composable private fun NoteContentCard(record: Record, imageUris: List<String>) { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(record.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.headlineSmall)
     Text("更新于 ${formatRecordDate(record.updatedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    record.imageUri?.let { SafeImagePreview(it, Modifier.fillMaxWidth().height(220.dp)) }
+    if (imageUris.isNotEmpty()) {
+        val pagerState = rememberPagerState(pageCount = { imageUris.size })
+        Box(Modifier.fillMaxWidth()) {
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(220.dp)) { page ->
+                SafeImagePreview(imageUris[page], Modifier.fillMaxSize())
+            }
+            if (imageUris.size > 1) Text(
+                "${pagerState.currentPage + 1}/${imageUris.size}",
+                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(8.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
     val document = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note)
     if (document.plainText().isNotBlank()) {
         HorizontalDivider()
-        var orderedListNumber = 0
-        document.blocks.forEach { block ->
-            val prefix = when (block.type) {
-                RichTextBlockType.ORDERED_LIST -> "${++orderedListNumber}. "
-                RichTextBlockType.UNORDERED_LIST -> {
-                    orderedListNumber = 0
-                    "• "
-                }
-                else -> {
-                    orderedListNumber = 0
-                    ""
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                var orderedListNumber = 0
+                document.blocks.forEach { block ->
+                    val prefix = when (block.type) {
+                        RichTextBlockType.ORDERED_LIST -> "${++orderedListNumber}. "
+                        RichTextBlockType.UNORDERED_LIST -> { orderedListNumber = 0; "• " }
+                        else -> { orderedListNumber = 0; "" }
+                    }
+                    RichTextBlockContent(block, prefix)
                 }
             }
-            RichTextBlockContent(block, prefix)
         }
     }
 } } }

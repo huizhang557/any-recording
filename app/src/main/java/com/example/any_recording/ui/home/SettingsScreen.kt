@@ -1,15 +1,19 @@
 package com.example.any_recording.ui.home
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,16 +25,21 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.RestartAlt
+
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -67,42 +77,75 @@ fun SettingsScreen(
     regularColor: String = "#FFF5F5F5",
     onRegularColorChange: (String) -> Unit = {},
     appBackgroundColor: String = "#FFFFFBFE",
-    onAppBackgroundColorChange: (String) -> Unit = {}
+    onAppBackgroundColorChange: (String) -> Unit = {},
+    onResetAppBackgroundColor: () -> Unit = {},
+    onResetNoteBackgroundColors: () -> Unit = {},
+    eyeComfortEnabled: Boolean = false,
+    eyeComfortStrength: Float = 0.35f,
+    onEyeComfortEnabledChange: (Boolean) -> Unit = {},
+    onEyeComfortStrengthChange: (Float) -> Unit = {}
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置") }) },
         bottomBar = {
             AppNavigationBar(
-                selected = AppSection.Settings,
+                selected = AppSection.Notes,
                 onNotes = onNavigateToNotes,
                 onFavorites = onNavigateToFavorites,
                 onTodo = onNavigateToTodo,
+                onBilling = {},
                 browserEnabled = browserSettings.enabled,
-                onBrowser = onNavigateToBrowser,
-                onSettings = {}
+                onBrowser = onNavigateToBrowser
             )
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("settings_content"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SettingsSectionTitle("整理")
-            SettingsNavigationCard(onClick = onFolders)
-            SettingsBackupCard(onClick = onBackup)
-            SettingsSectionTitle("可选浏览器")
-            BrowserSettingsCard(browserSettings, onBrowserSettingsChange, onOpenBrowser)
-            AppBackgroundColorCard(appBackgroundColor, onAppBackgroundColorChange)
-            SettingsSectionTitle("便签外观")
-            RecordStateColorsCard(favoriteColor, pinnedColor, regularColor, onFavoriteColorChange, onPinnedColorChange, onRegularColorChange)
-            SettingsSectionTitle("应用信息")
-            SettingsInformationCard(onAbout = onAbout)
-        }
+            val settingsScrollState = rememberScrollState()
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                        .padding(start = 16.dp, end = 24.dp)
+                        .verticalScroll(settingsScrollState)
+                        .testTag("settings_content"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SettingsSectionTitle("文件夹与数据迁移")
+                    SettingsNavigationCard(onClick = onFolders)
+                    SettingsBackupCard(onClick = onBackup)
+                    SettingsSectionTitle("浏览器设置")
+                    BrowserSettingsCard(browserSettings, onBrowserSettingsChange, onOpenBrowser)
+                    SettingsTitleRow("主题背景色", onReset = onResetAppBackgroundColor)
+                    AppBackgroundColorCard(appBackgroundColor, onAppBackgroundColorChange)
+                    SettingsTitleRow("便签背景色", onReset = onResetNoteBackgroundColors)
+                    RecordStateColorsCard(favoriteColor, pinnedColor, regularColor, onFavoriteColorChange, onPinnedColorChange, onRegularColorChange)
+                    SettingsSectionTitle("护眼设置")
+                    EyeComfortSettingsCard(
+                        enabled = eyeComfortEnabled,
+                        strength = eyeComfortStrength,
+                        onEnabledChange = onEyeComfortEnabledChange,
+                        onStrengthChange = onEyeComfortStrengthChange
+                    )
+                    SettingsSectionTitle("应用信息")
+                    SettingsInformationCard(onAbout = onAbout)
+                }
+                if (settingsScrollState.maxValue > 0) {
+                    Canvas(
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(4.dp).padding(vertical = 12.dp)
+                    ) {
+                        val trackHeight = size.height
+                        val thumbHeight = (trackHeight * size.height / (settingsScrollState.maxValue + trackHeight)).coerceAtLeast(28.dp.toPx())
+                        val travel = (trackHeight - thumbHeight).coerceAtLeast(0f)
+                        val top = travel * settingsScrollState.value / settingsScrollState.maxValue.coerceAtLeast(1)
+                        drawRoundRect(
+                            color = androidx.compose.ui.graphics.Color(0x7765558F),
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                            size = androidx.compose.ui.geometry.Size(size.width, thumbHeight),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f)
+                        )
+                    }
+                }
+            }
     }
 }
 
@@ -164,18 +207,32 @@ private fun AppBackgroundColorCard(currentColor: String, onColorChange: (String)
         "蓝紫色" to "#FF7777CC",
         "粉红色" to "#FFFFC0CB",
         "青绿色" to "#FF7FCDBB",
-        "米白色" to "#FFFFF8E7"
+        "米白色" to "#FFFFF8E7",
+        "橙黄色" to "#FFFFD180",
+        "浅蓝色" to "#FFB3D9FF"
     )
     Card(
         modifier = Modifier.fillMaxWidth().testTag("app_background_color_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("主图背景色", style = MaterialTheme.typography.titleMedium)
             Text("设置整个应用的页面背景色。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.forEach { (label, color) ->
-                    OutlinedButton(onClick = { colorText = color; onColorChange(color) }) { Text(label) }
+            val presetRows = presets.chunked(3)
+            presetRows.forEach { rowPresets ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    rowPresets.forEachIndexed { index, (label, color) ->
+                        val columnModifier = when (index) {
+                            0 -> Modifier.weight(1f).wrapContentWidth(Alignment.Start)
+                            1 -> Modifier.weight(1f).wrapContentWidth(Alignment.CenterHorizontally)
+                            else -> Modifier.weight(1f).wrapContentWidth(Alignment.End)
+                        }
+                        Box(modifier = columnModifier) {
+                            OutlinedButton(
+                                onClick = { colorText = color; onColorChange(color) },
+                                contentPadding = androidx.compose.material3.ButtonDefaults.ContentPadding
+                            ) { Text(label, maxLines = 1) }
+                        }
+                    }
                 }
             }
             OutlinedTextField(
@@ -304,6 +361,23 @@ private fun RecordStateColorsCard(
 }
 
 @Composable
+private fun SettingsTitleRow(title: String, onReset: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        IconButton(onClick = onReset) {
+            Icon(
+                Icons.Default.RestartAlt,
+                contentDescription = "恢复${title}默认颜色"
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionTitle(title: String) {
     Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }
@@ -327,6 +401,38 @@ private fun SettingsBackupCard(onClick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         ListItem(headlineContent = { Text("备份与恢复") }, supportingContent = { Text("创建加密或明文 JSON 本地备份，或恢复备份文件") }, leadingContent = { Icon(Icons.Default.Backup, "备份与恢复") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开备份与恢复") })
+    }
+}
+
+@Composable
+private fun EyeComfortSettingsCard(
+    enabled: Boolean,
+    strength: Float,
+    onEnabledChange: (Boolean) -> Unit,
+    onStrengthChange: (Float) -> Unit
+) {
+    val safeStrength = strength.coerceIn(0f, 1f)
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("eye_comfort_settings_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("启用护眼模式", style = MaterialTheme.typography.bodyLarge)
+                    Text("仅调整应用背景和表面暖色，不处理图片或系统显示。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = enabled, onCheckedChange = onEnabledChange)
+            }
+            Text("护眼强度 ${(safeStrength * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = safeStrength,
+                onValueChange = onStrengthChange,
+                enabled = enabled,
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth().testTag("eye_comfort_strength_slider")
+            )
+        }
     }
 }
 

@@ -35,6 +35,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     val currentFilter: StateFlow<RecordFilter> = filter.asStateFlow()
     val folders = repository.folders.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val allRecords = repository.records.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val recordImages = repository.allImages.map { images -> images.groupBy { it.recordId }.mapValues { (_, values) -> values.map { it.imageUri } } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val records = combine(allRecords, filter) { records, currentFilter -> currentFilter.apply(records) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val todos = allRecords.map { records ->
@@ -47,10 +49,11 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
 
     fun record(id: Long) = repository.record(id)
     fun fields(id: Long) = repository.fields(id)
+    fun recordImages(id: Long) = repository.recordImages(id).map { images -> images.map { it.imageUri } }
     fun updateFilter(transform: (RecordFilter) -> RecordFilter) { filter.value = transform(filter.value) }
 
-    fun save(record: Record, fields: List<RecordField>? = null, onSuccess: (() -> Unit)? = null) = runOperation {
-        val savedRecord = repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields)
+    fun save(record: Record, fields: List<RecordField>? = null, imageUris: List<String>? = null, onSuccess: (() -> Unit)? = null) = runOperation {
+        val savedRecord = repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields, imageUris)
         ReminderScheduler.sync(getApplication(), savedRecord)
         onSuccess?.invoke()
     }
@@ -77,9 +80,10 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
             reminderCompleted = if (!record.todoCompleted) true else record.reminderCompleted
         )
     )
-    fun addFolder(name: String, password: String? = null) = runOperation {
+    fun addFolder(name: String, password: String? = null, onSuccess: ((Long) -> Unit)? = null) = runOperation {
         if (name.isBlank()) error("文件夹名称不能为空")
-        repository.addFolder(name, folders.value.size, password)
+        val folderId = repository.addFolder(name, folders.value.size, password)
+        onSuccess?.invoke(folderId)
     }
     fun renameFolder(folder: Folder, name: String) = runOperation {
         if (name.isBlank()) error("文件夹名称不能为空")
@@ -134,6 +138,11 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         val imported = repository.import(snapshot, mode)
         imported.forEach { ReminderScheduler.sync(getApplication(), it) }
         onSuccess?.invoke()
+    }
+    fun importQr(payload: com.example.any_recording.data.AppNoteQrPayload, onSuccess: (Long) -> Unit) = runOperation {
+        val imported = repository.importQr(payload)
+        ReminderScheduler.sync(getApplication(), imported)
+        onSuccess(imported.id)
     }
     fun clearOperationError() { _operationState.value = RecordOperationState.Idle }
     fun reportError(message: String) { _operationState.value = RecordOperationState.Error(message) }
