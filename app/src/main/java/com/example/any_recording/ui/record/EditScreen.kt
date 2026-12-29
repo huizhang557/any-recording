@@ -40,7 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -204,12 +204,12 @@ fun EditScreen(
             TopAppBar(
                 title = { Text(if (record.id == 0L) "新建便签" else "编辑便签") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    AppIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回上一页")
                     }
                 },
                 actions = {
-                    IconButton(
+                    AppIconButton(
                         onClick = ::saveRecord,
                         enabled = hasNoteContent && fields.all { it.key.isNotBlank() },
                     ) {
@@ -253,7 +253,7 @@ fun EditScreen(
                         imageUris.forEach { imageUri ->
                             Box(Modifier.size(180.dp)) {
                                 SafeImagePreview(imageUri, Modifier.fillMaxWidth().height(180.dp))
-                                IconButton(
+                                AppIconButton(
                                     onClick = {
                                         imageUris.remove(imageUri)
                                         imagesEdited = true
@@ -375,6 +375,8 @@ private fun OrganizationSection(
                     onValueChange = {},
                     modifier = Modifier.menuAnchor().fillMaxWidth(),
                     readOnly = true,
+                    singleLine = true,
+                    maxLines = 1,
                     label = { Text("文件夹") },
                     leadingIcon = { Icon(Icons.Default.Folder, "选择文件夹") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
@@ -502,7 +504,7 @@ private fun CustomFieldsSection(
     EditorSectionCard(
         title = "自定义字段",
         titleAction = {
-            IconButton(onClick = onAddField) {
+            AppIconButton(onClick = onAddField) {
                 Icon(Icons.Default.Add, "添加自定义字段")
             }
         },
@@ -523,7 +525,7 @@ private fun CustomFieldsSection(
                 label = { Text("字段内容") },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onUpdateField(index, field.copy(sensitive = !field.sensitive)) }) {
+                AppIconButton(onClick = { onUpdateField(index, field.copy(sensitive = !field.sensitive)) }) {
                     Icon(
                         if (field.sensitive) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                         "切换敏感字段",
@@ -534,7 +536,7 @@ private fun CustomFieldsSection(
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                IconButton(onClick = { onRemoveField(index) }) {
+                AppIconButton(onClick = { onRemoveField(index) }) {
                     Icon(Icons.Default.Delete, "删除此字段")
                 }
             }

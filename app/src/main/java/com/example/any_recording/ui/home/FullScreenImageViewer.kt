@@ -16,7 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,17 +86,17 @@ fun FullScreenImageViewer(imageUris: List<String>, initialPage: Int, onDismiss: 
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.align(Alignment.TopCenter).padding(20.dp)
             )
-            IconButton(
+            AppIconButton(
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
             ) { Icon(Icons.Default.Close, contentDescription = "关闭图片查看器", tint = Color.White) }
             if (imageUris.size > 1) {
-                IconButton(
+                AppIconButton(
                     onClick = { if (pagerState.currentPage > 0) coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
                     enabled = pagerState.currentPage > 0,
                     modifier = Modifier.align(Alignment.CenterStart).size(56.dp)
                 ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一张图片", tint = Color.White) }
-                IconButton(
+                AppIconButton(
                     onClick = { if (pagerState.currentPage < imageUris.lastIndex) coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
                     enabled = pagerState.currentPage < imageUris.lastIndex,
                     modifier = Modifier.align(Alignment.CenterEnd).size(56.dp)

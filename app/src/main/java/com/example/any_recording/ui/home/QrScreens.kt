@@ -25,7 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -101,7 +101,7 @@ fun QrScannerScreen(onBack: () -> Unit, onDetected: (String) -> Unit, onInvalid:
         providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
         onDispose { runCatching { providerFuture.get().unbindAll() }; scanner.close(); executor.shutdown() }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("扫一扫") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "关闭扫码") } }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("扫一扫") }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "关闭扫码") } }) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) { AndroidView({ previewView }, Modifier.fillMaxSize()); Text("仅识别随手记便签二维码", Modifier.align(Alignment.BottomCenter).padding(24.dp), color = androidx.compose.ui.graphics.Color.White) }
     }
 }
@@ -109,7 +109,7 @@ fun QrScannerScreen(onBack: () -> Unit, onDetected: (String) -> Unit, onInvalid:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QrImportPreviewScreen(payload: AppNoteQrPayload, usedImports: Int, remainingImports: Int, onBack: () -> Unit, onImport: () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text("导入预览") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("导入预览") }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(payload.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.titleLarge)
@@ -135,7 +135,28 @@ fun BillQrShareDialog(encoded: String, maxImports: Int, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BillQrImportPreviewScreen(payload: com.example.any_recording.data.AppBillQrPayload, usedImports: Int, remainingImports: Int, onBack: () -> Unit, onImport: () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text("账单导入预览") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding -> Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(if (payload.type == com.example.any_recording.data.BillType.INCOME) "收入" else "支出", style = MaterialTheme.typography.titleLarge); Text(com.example.any_recording.data.BillingCalculator.formatAmount(payload.amountMinor)); Text("日期：${com.example.any_recording.data.BillingCalculator.dayLabel(payload.occurredAt)}"); Text("分类：${payload.categoryName ?: "未分类"}"); Text(payload.note.ifBlank { "（无备注）" }) } }; Text("确认后将导入账单；同类型同名分类会复用，否则创建普通用户分类。", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("本机已成功导入 $usedImports / ${payload.maxImports} 次，剩余 $remainingImports 次。此限制仅对当前设备生效，无法同步到其他设备。", color = if (remainingImports > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error); if (remainingImports == 0) Text("当前设备对此二维码的导入次数已达上限，无法继续导入。", color = MaterialTheme.colorScheme.error); Button(onClick = onImport, enabled = remainingImports > 0, modifier = Modifier.fillMaxWidth()) { Text("确认导入") } } }
+    Scaffold(topBar = { TopAppBar(title = { Text("账单导入预览") }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding -> Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(if (payload.type == com.example.any_recording.data.BillType.INCOME) "收入" else "支出", style = MaterialTheme.typography.titleLarge); Text(com.example.any_recording.data.BillingCalculator.formatAmount(payload.amountMinor)); Text("日期：${com.example.any_recording.data.BillingCalculator.dayLabel(payload.occurredAt)}"); Text("分类：${payload.categoryName ?: "未分类"}"); Text(payload.note.ifBlank { "（无备注）" }) } }; Text("确认后将导入账单；同类型同名分类会复用，否则创建普通用户分类。", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("本机已成功导入 $usedImports / ${payload.maxImports} 次，剩余 $remainingImports 次。此限制仅对当前设备生效，无法同步到其他设备。", color = if (remainingImports > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error); if (remainingImports == 0) Text("当前设备对此二维码的导入次数已达上限，无法继续导入。", color = MaterialTheme.colorScheme.error); Button(onClick = onImport, enabled = remainingImports > 0, modifier = Modifier.fillMaxWidth()) { Text("确认导入") } } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BillBundleQrImportPreviewScreen(payload: com.example.any_recording.data.BillBundleQrPayload, usedImports: Int, remainingImports: Int, onBack: () -> Unit, onImport: () -> Unit) {
+    val totals = payload.totals
+    Scaffold(topBar = { TopAppBar(title = { Text("账单集合导入预览") }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("${payload.periodLabel} · ${payload.bills.size} 条账单", style = MaterialTheme.typography.titleLarge); Text("收入 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.incomeMinor)}"); Text("支出 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.expenseMinor)}"); Text("净额 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.netMinor)}") } }
+            Text("确认后将按类型和分类名称复用或创建分类，二维码不包含本机 ID。图片/二维码受单码大小限制。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("本机已成功导入 $usedImports / ${payload.maxImports} 次，剩余 $remainingImports 次。", color = if (remainingImports > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+            Button(onClick = onImport, enabled = remainingImports > 0, modifier = Modifier.fillMaxWidth()) { Text("确认导入全部账单") }
+        }
+    }
+}
+
+@Composable
+fun BillBundleQrShareDialog(encoded: String, payload: com.example.any_recording.data.BillBundleQrPayload, onDismiss: () -> Unit) {
+    val bitmap = remember(encoded) { runCatching { generateQrBitmap(encoded, 900) } }
+    val totals = payload.totals
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("账单集合二维码") }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { bitmap.getOrNull()?.let { Image(it.asImageBitmap(), "账单集合二维码", Modifier.size(280.dp)) }; Text("${payload.periodLabel} · ${payload.bills.size} 条"); Text("收入 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.incomeMinor)}，支出 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.expenseMinor)}，净额 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.netMinor)}"); Text(bitmap.exceptionOrNull()?.message ?: "每台设备最多成功导入 ${payload.maxImports} 次；二维码内容过长时无法生成单码。", style = MaterialTheme.typography.bodySmall, color = bitmap.exceptionOrNull()?.let { MaterialTheme.colorScheme.error } ?: MaterialTheme.colorScheme.onSurfaceVariant) } }, confirmButton = { TextButton(onDismiss) { Text("关闭") } })
 }
 
 private fun generateQrBitmap(content: String, size: Int): Bitmap {

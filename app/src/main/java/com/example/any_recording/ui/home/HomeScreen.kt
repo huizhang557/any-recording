@@ -73,7 +73,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppCompactIconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -98,6 +99,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -163,7 +166,7 @@ fun HomeScreen(
         TopAppBar(title = { Text(if (selectionMode) "已选 ${selected.size} 项" else title) },
             navigationIcon = {
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.Menu, "打开菜单") }
+                    AppIconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.Menu, "打开菜单") }
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
@@ -187,15 +190,15 @@ fun HomeScreen(
                 }
             }, actions = {
                 if (selectionMode) {
-                    IconButton(onClick = {
+                    AppIconButton(onClick = {
                         selected.clear()
                         selected.addAll(records.filter(isRecordAccessible).map { it.id })
                     }) { Icon(Icons.Default.Check, "全选") }
-                    IconButton(onClick = { confirmBatchDelete = true }, enabled = selected.isNotEmpty()) { Icon(Icons.Default.Delete, "删除所选便签") }
-                    IconButton(onClick = { selectionMode = false; selected.clear() }) { Text("取消") }
+                    AppIconButton(onClick = { confirmBatchDelete = true }, enabled = selected.isNotEmpty()) { Icon(Icons.Default.Delete, "删除所选便签") }
+                    AppIconButton(onClick = { selectionMode = false; selected.clear() }) { Text("取消") }
                 } else {
-                    IconButton(onClick = { onGridModeChange(!gridMode) }) { Icon(if (gridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView, if (gridMode) "切换为列表" else "切换为网格") }
-                    IconButton(onClick = { searchVisible = !searchVisible }) { Icon(Icons.Default.Search, if (searchVisible) "关闭便签搜索" else "搜索便签") }
+                    AppIconButton(onClick = { onGridModeChange(!gridMode) }) { Icon(if (gridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView, if (gridMode) "切换为列表" else "切换为网格") }
+                    AppIconButton(onClick = { searchVisible = !searchVisible }) { Icon(Icons.Default.Search, if (searchVisible) "关闭便签搜索" else "搜索便签") }
                 }
             })
     }, bottomBar = {
@@ -216,7 +219,7 @@ fun HomeScreen(
                 Modifier.fillMaxWidth(),
                 label = { Text("搜索便签") },
                 singleLine = true,
-                trailingIcon = if (filter.query.isNotEmpty()) ({ IconButton(onClick = { onFilterChange(filter.copy(query = "")) }) { Icon(Icons.Default.Close, "清除搜索内容") } }) else null
+                trailingIcon = if (filter.query.isNotEmpty()) ({ AppIconButton(onClick = { onFilterChange(filter.copy(query = "")) }) { Icon(Icons.Default.Close, "清除搜索内容") } }) else null
             )
             FolderFilterRow(folders, filter, onFilterChange, onFolderUnlockRequest)
             val changeFolderBySwipe: (Int) -> Unit = { delta ->
@@ -332,18 +335,18 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
                             Box(Modifier.fillMaxWidth().height(cardHeight * (2f / 3f)).padding(horizontal = 2.dp, vertical = 4.dp)) {
                                 SafeImagePreview(imageUris[safeImageIndex], Modifier.fillMaxSize(), expandable = !selectionMode)
                                 if (imageUris.size > 1 && !selectionMode) {
-                                    IconButton(
+                                    AppCompactIconButton(
                                         onClick = { imageIndex = if (safeImageIndex == 0) imageUris.lastIndex else safeImageIndex - 1 },
-                                        modifier = Modifier.align(Alignment.CenterStart).size(40.dp)
+                                        modifier = Modifier.align(Alignment.CenterStart),
                                     ) {
                                         Box(
                                             modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), CircleShape),
                                             contentAlignment = Alignment.Center
                                         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一张图片", Modifier.size(16.dp)) }
                                     }
-                                    IconButton(
+                                    AppCompactIconButton(
                                         onClick = { imageIndex = if (safeImageIndex == imageUris.lastIndex) 0 else safeImageIndex + 1 },
-                                        modifier = Modifier.align(Alignment.CenterEnd).size(40.dp)
+                                        modifier = Modifier.align(Alignment.CenterEnd),
                                     ) {
                                         Box(
                                             modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), CircleShape),
@@ -392,7 +395,7 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
             ) {
                 if (selectionMode && !grid) Checkbox(selected, { onSelect() }, enabled = accessible)
                 if (accessible) {
-                    RecordTextContent(record, folderName = null, showRecordLockIcon = showRecordLockIcon, grid = false, nowMillis = nowMillis, modifier = Modifier.weight(1f))
+                    RecordTextContent(record, folderName = null, showRecordLockIcon = showRecordLockIcon, grid = false, nowMillis = nowMillis, modifier = Modifier.weight(1f).folderSwipeGesture(onFolderDelta))
                 } else {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -432,7 +435,7 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
                     Checkbox(
                         checked = selected,
                         onCheckedChange = { onSelect() },
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(48.dp).offset(x = (-4).dp, y = 4.dp),
                     )
                 }
             }
@@ -452,19 +455,19 @@ private fun RecordCardActions(
     val rowModifier = modifier
     if (vertical) {
         Column(modifier = rowModifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy((-16).dp)) {
-            IconButton(onClick = onTogglePinned) {
+            AppIconButton(onClick = onTogglePinned) {
                 Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onToggleFavorite) {
+            AppIconButton(onClick = onToggleFavorite) {
                 Icon(if (record.favorite) Icons.Default.Star else Icons.Default.StarBorder, if (record.favorite) "取消收藏此便签" else "收藏此便签", tint = if (record.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     } else {
         Row(modifier = rowModifier, horizontalArrangement = Arrangement.spacedBy((-16).dp)) {
-            IconButton(onClick = onTogglePinned) {
+            AppIconButton(onClick = onTogglePinned) {
                 Icon(Icons.Default.PushPin, if (record.pinned) "取消置顶" else "置顶便签", tint = if (record.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onToggleFavorite) {
+            AppIconButton(onClick = onToggleFavorite) {
                 Icon(if (record.favorite) Icons.Default.Star else Icons.Default.StarBorder, if (record.favorite) "取消收藏此便签" else "收藏此便签", tint = if (record.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

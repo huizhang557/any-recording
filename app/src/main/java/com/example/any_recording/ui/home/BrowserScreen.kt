@@ -1,6 +1,5 @@
 package com.example.any_recording.ui.home
 
-import android.content.Intent
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -29,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(url: String, onBack: () -> Unit) {
+    var currentUrl by remember { mutableStateOf(browserUrlState(url, url)) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
@@ -42,7 +42,7 @@ fun BrowserScreen(url: String, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("浏览器") },
+                title = { Text(currentUrl, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
                     IconButton(onClick = { webView?.goBack(); refreshNavigationState(webView) }, enabled = canGoBack) {
@@ -71,18 +71,21 @@ fun BrowserScreen(url: String, onBack: () -> Unit) {
                 webViewClient = object : WebViewClient() {
                     private val origin = Uri.parse(url).host
                     override fun onPageStarted(view: WebView, pageUrl: String?, favicon: android.graphics.Bitmap?) {
+                        currentUrl = browserUrlState(pageUrl, currentUrl)
                         refreshNavigationState(view)
                     }
                     override fun onPageFinished(view: WebView, pageUrl: String?) {
+                        currentUrl = browserUrlState(pageUrl, currentUrl)
                         refreshNavigationState(view)
                     }
                     override fun doUpdateVisitedHistory(view: WebView, pageUrl: String?, isReload: Boolean) {
+                        currentUrl = browserUrlState(pageUrl, currentUrl)
                         refreshNavigationState(view)
                     }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val target = request.url
                         if (target.scheme !in setOf("http", "https") || target.host != origin) {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, target)); return true
+                            return true
                         }
                         return false
                     }
@@ -90,7 +93,7 @@ fun BrowserScreen(url: String, onBack: () -> Unit) {
                 loadUrl(url)
             }
         }, update = { view ->
-            if (view.url != url) view.loadUrl(url)
+            if (view.url != url && isHttpUrl(url)) view.loadUrl(url)
             webView = view
             refreshNavigationState(view)
         })

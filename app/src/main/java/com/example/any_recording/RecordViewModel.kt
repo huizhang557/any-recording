@@ -116,6 +116,10 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun renameBillCategory(category: BillCategory, name: String) = runOperation { billRepository.renameCategory(category, name) }
     fun deleteBillCategory(category: BillCategory) = runOperation { billRepository.deleteCategory(category) }
     fun reorderBillCategories(categories: List<BillCategory>) = runOperation { billRepository.reorder(categories) }
+    fun importBillBundleQr(payload: com.example.any_recording.data.BillBundleQrPayload, onSuccess: (() -> Unit)? = null) = runOperation {
+        billRepository.importBundle(payload)
+        onSuccess?.invoke()
+    }
     fun importBillQr(payload: AppBillQrPayload, onSuccess: (() -> Unit)? = null) = runOperation {
         billRepository.importQr(payload)
         onSuccess?.invoke()

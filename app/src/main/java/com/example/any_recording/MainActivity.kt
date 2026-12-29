@@ -158,7 +158,9 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
     var qrImportPayload by remember { mutableStateOf<AppNoteQrPayload?>(null) }
     var billQrImportPayload by remember { mutableStateOf<com.example.any_recording.data.AppBillQrPayload?>(null) }
+    var billBundleQrImportPayload by remember { mutableStateOf<com.example.any_recording.data.BillBundleQrPayload?>(null) }
     var billQrContent by remember { mutableStateOf<String?>(null) }
+    var billBundleQrContent by remember { mutableStateOf<Pair<String, com.example.any_recording.data.BillBundleQrPayload>?>(null) }
     val encryptedBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val password = pendingBackupPassword
         if (uri != null && password != null) context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray()) }
@@ -285,6 +287,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     }
 
     billQrContent?.let { encoded -> com.example.any_recording.ui.home.BillQrShareDialog(encoded, qrDefaultMaxImports) { billQrContent = null } }
+    billBundleQrContent?.let { (encoded, payload) -> com.example.any_recording.ui.home.BillBundleQrShareDialog(encoded, payload) { billBundleQrContent = null } }
 
     NavHost(navController, startDestination = "home") {
         composable("home") {
@@ -344,7 +347,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         composable("billing") {
             BillingScreen(bills, billCategories, browserSettings.enabled, viewModel::saveBill, viewModel::deleteBill, viewModel::addBillCategory, viewModel::renameBillCategory, viewModel::deleteBillCategory, viewModel::reorderBillCategories,
                 { navController.navigateToTopLevel("home") }, { navController.navigateToTopLevel("favorites") }, { navController.navigateToTopLevel("todo") }, { navController.navigateToTopLevel("settings") }, { navController.navigateToTopLevel("browser") },
-                { bill, categoryName -> runCatching { com.example.any_recording.data.AppBillQrCodec.encode(com.example.any_recording.data.AppBillQrCodec.fromBill(bill, categoryName, qrDefaultMaxImports)) }.onSuccess { billQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成账单二维码") } })
+                { bill, categoryName -> runCatching { com.example.any_recording.data.AppBillQrCodec.encode(com.example.any_recording.data.AppBillQrCodec.fromBill(bill, categoryName, qrDefaultMaxImports)) }.onSuccess { billQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成账单二维码") } },
+                { bundle -> runCatching { val adjusted = bundle.copy(maxImports = qrDefaultMaxImports); com.example.any_recording.data.BillBundleQrCodec.encode(adjusted) to adjusted }.onSuccess { billBundleQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成集合账单二维码") } })
         }
         composable("browser") {
             BrowserScreen(browserSettings.url) { navController.navigateToTopLevel("home") }
@@ -451,9 +455,13 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     runCatching { AppNoteQrCodec.decode(raw) }
                         .onSuccess { qrImportPayload = it; navController.navigate("qr-import") }
                         .onFailure {
-                            runCatching { com.example.any_recording.data.AppBillQrCodec.decode(raw) }
-                                .onSuccess { payload -> billQrImportPayload = payload; navController.navigate("bill-qr-import") }
-                                .onFailure { viewModel.reportError("不是有效的随手记二维码"); navController.popBackStack() }
+                            runCatching { com.example.any_recording.data.BillBundleQrCodec.decode(raw) }
+                                .onSuccess { payload -> billBundleQrImportPayload = payload; navController.navigate("bill-bundle-qr-import") }
+                                .onFailure {
+                                    runCatching { com.example.any_recording.data.AppBillQrCodec.decode(raw) }
+                                        .onSuccess { payload -> billQrImportPayload = payload; navController.navigate("bill-qr-import") }
+                                        .onFailure { viewModel.reportError("不是有效的随手记二维码"); navController.popBackStack() }
+                                }
                         }
                 },
                 onInvalid = viewModel::reportError
@@ -482,23 +490,19 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 }
             }
         }
+        composable("bill-bundle-qr-import") {
+            billBundleQrImportPayload?.let { payload ->
+                com.example.any_recording.ui.home.BillBundleQrImportPreviewScreen(payload, qrImportUsageRepository.usedImports(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId), qrImportUsageRepository.remainingImports(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports), { navController.popBackStack() }) {
+                    if (!qrImportUsageRepository.canImport(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports)) { viewModel.reportError("当前设备对此二维码的导入次数已达上限"); return@BillBundleQrImportPreviewScreen }
+                    viewModel.importBillBundleQr(payload) { qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports); billBundleQrImportPayload = null; navController.navigateToTopLevel("billing") }
+                }
+            }
+        }
         composable("bill-qr-import") {
             billQrImportPayload?.let { payload ->
-                com.example.any_recording.ui.home.BillQrImportPreviewScreen(
-                    payload = payload,
-                    usedImports = qrImportUsageRepository.usedImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId),
-                    remainingImports = qrImportUsageRepository.remainingImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports),
-                    onBack = { navController.popBackStack() }
-                ) {
-                    if (!qrImportUsageRepository.canImport(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)) {
-                        viewModel.reportError("当前设备对此二维码的导入次数已达上限")
-                        return@BillQrImportPreviewScreen
-                    }
-                    viewModel.importBillQr(payload) {
-                        qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)
-                        billQrImportPayload = null
-                        navController.navigateToTopLevel("billing")
-                    }
+                com.example.any_recording.ui.home.BillQrImportPreviewScreen(payload, qrImportUsageRepository.usedImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId), qrImportUsageRepository.remainingImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports), { navController.popBackStack() }) {
+                    if (!qrImportUsageRepository.canImport(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)) { viewModel.reportError("当前设备对此二维码的导入次数已达上限"); return@BillQrImportPreviewScreen }
+                    viewModel.importBillQr(payload) { qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports); billQrImportPayload = null; navController.navigateToTopLevel("billing") }
                 }
             }
         }

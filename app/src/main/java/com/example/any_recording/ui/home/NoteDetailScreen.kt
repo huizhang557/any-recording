@@ -31,7 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -93,11 +93,11 @@ fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<
         topBar = {
             TopAppBar(
                 title = { Text("便签详情") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
+                navigationIcon = { AppIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
-                    IconButton(onClick = { shareWarning = true }) { Icon(Icons.Default.Share, "分享便签二维码") }
-                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") }
+                    AppIconButton(onClick = { shareWarning = true }) { Icon(Icons.Default.Share, "分享便签二维码") }
+                    AppIconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }
+                    AppIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") }
                 }
             )
         }
@@ -198,4 +198,4 @@ private fun richTextAnnotatedString(block: RichTextBlock): AnnotatedString = bui
 }
 
 @Composable private fun NoteMetadataCard(record: Record) { if (record.dueAt == null) return; Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) { Column { record.dueAt?.let { dueAt -> ListItem(headlineContent = { Text("到期时间") }, supportingContent = { Text(formatRecordDate(dueAt)) }, leadingContent = { Icon(Icons.Default.CalendarToday, "到期时间") }) } } } }
-@Composable private fun CustomFieldsCard(fields: List<RecordField>, visibleFields: MutableMap<Long, Boolean>) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("自定义字段", style = MaterialTheme.typography.titleMedium); Card(Modifier.fillMaxWidth()) { Column { fields.forEachIndexed { index, field -> if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp)); val visible = visibleFields[field.id] == true; ListItem(headlineContent = { Text(field.fieldKey) }, supportingContent = { Text(if (field.sensitive && !visible) "••••••" else field.fieldValue) }, leadingContent = { Icon(Icons.Default.Info, "字段：${field.fieldKey}") }, trailingContent = if (field.sensitive) ({ IconButton(onClick = { visibleFields[field.id] = !visible }) { Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (visible) "隐藏${field.fieldKey}" else "显示${field.fieldKey}") } }) else null) } } } } }
+@Composable private fun CustomFieldsCard(fields: List<RecordField>, visibleFields: MutableMap<Long, Boolean>) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("自定义字段", style = MaterialTheme.typography.titleMedium); Card(Modifier.fillMaxWidth()) { Column { fields.forEachIndexed { index, field -> if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp)); val visible = visibleFields[field.id] == true; ListItem(headlineContent = { Text(field.fieldKey) }, supportingContent = { SelectionContainer { Text(if (field.sensitive && !visible) "••••••" else field.fieldValue) } }, leadingContent = { Icon(Icons.Default.Info, "字段：${field.fieldKey}") }, trailingContent = if (field.sensitive) ({ AppIconButton(onClick = { visibleFields[field.id] = !visible }) { Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (visible) "隐藏${field.fieldKey}" else "显示${field.fieldKey}") } }) else null) } } } } }

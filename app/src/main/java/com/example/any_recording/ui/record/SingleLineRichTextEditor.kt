@@ -41,7 +41,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -114,8 +114,9 @@ fun SingleLineRichTextEditor(
         fieldValue = TextFieldValue(updated.text, TextRange(cursor))
         updateBlock(updated)
     }
+    fun selectedRange(): TextRange = (lastSelection.takeIf { !it.collapsed } ?: fieldValue.selection).coerceIn(0, singleBlock.text.length)
     fun updateSelectedSpan(transform: (RichTextSpan) -> RichTextSpan) {
-        val start = minOf(fieldValue.selection.start, fieldValue.selection.end); val end = maxOf(fieldValue.selection.start, fieldValue.selection.end)
+        val selection = selectedRange(); val start = minOf(selection.start, selection.end); val end = maxOf(selection.start, selection.end)
         if (start >= end) return
         val next = (singleBlock.spans.firstOrNull { it.start <= start && it.end >= end } ?: RichTextSpan(start, end))
             .copy(start = start, end = end).let(transform).normalizedFor(singleBlock.text) ?: return
@@ -145,6 +146,7 @@ fun SingleLineRichTextEditor(
                     onValueChange = { changed ->
                         fieldValue = changed
                         if (!changed.selection.collapsed) lastSelection = changed.selection
+                        else if (lastSelection.collapsed.not()) lastSelection = lastSelection.coerceIn(0, changed.text.length)
                         val updated = applyRichTextValueChange(document.asSingleEditableBlock().blocks.single(), fieldValue.text, changed.text)
                         updateBlock(updated)
                     },
@@ -157,34 +159,34 @@ fun SingleLineRichTextEditor(
                 Row(Modifier.fillMaxWidth().height(56.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Start) {
                     when (toolbar) {
                         EditorToolbar.DEFAULT -> {
-                            IconButton({ toolbar = EditorToolbar.TEXT }) { Icon(Icons.Default.Title, "文字样式") }
-                            IconButton({ toolbar = EditorToolbar.LAYOUT }) { Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, "段落与列表") }
-                            IconButton({ fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length)) }) { Icon(Icons.Default.SelectAll, "全选文本") }
-                            IconButton({ copySelection(true) }, enabled = !fieldValue.selection.collapsed) { Icon(Icons.Default.ContentCut, "剪切选区") }
-                            IconButton({ copySelection(false) }, enabled = !fieldValue.selection.collapsed) { Icon(Icons.Default.ContentCopy, "复制选区") }
-                            IconButton({ clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.let(::replaceSelection) }, enabled = clipboard.hasPrimaryClip()) { Icon(Icons.Default.ContentPaste, "粘贴纯文本") }
-                            IconButton({ clearDialog = true }, enabled = fieldValue.text.isNotEmpty()) { Icon(Icons.Default.DeleteSweep, "清理文本") }
-                            IconButton({ inputValue = selectedSpan(document, fieldValue)?.link.orEmpty(); linkDialog = true }) { Icon(Icons.Default.InsertLink, "链接") }
-                            IconButton(onPickImage, enabled = canAddImage) { Icon(Icons.Default.AddPhotoAlternate, if (canAddImage) "选择图片" else "最多添加 9 张图片") }
-                            if (hasImage) IconButton(onRemoveImage) { Icon(Icons.Default.ImageNotSupported, "删除图片") }
+                            AppIconButton({ toolbar = EditorToolbar.TEXT }) { Icon(Icons.Default.Title, "文字样式") }
+                            AppIconButton({ toolbar = EditorToolbar.LAYOUT }) { Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, "段落与列表") }
+                            AppIconButton({ fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length)) }) { Icon(Icons.Default.SelectAll, "全选文本") }
+                            AppIconButton({ copySelection(true) }, enabled = !fieldValue.selection.collapsed) { Icon(Icons.Default.ContentCut, "剪切选区") }
+                            AppIconButton({ copySelection(false) }, enabled = !fieldValue.selection.collapsed) { Icon(Icons.Default.ContentCopy, "复制选区") }
+                            AppIconButton({ clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.let(::replaceSelection) }, enabled = clipboard.hasPrimaryClip()) { Icon(Icons.Default.ContentPaste, "粘贴纯文本") }
+                            AppIconButton({ clearDialog = true }, enabled = fieldValue.text.isNotEmpty()) { Icon(Icons.Default.DeleteSweep, "清理文本") }
+                            AppIconButton({ inputValue = selectedSpan(document, fieldValue)?.link.orEmpty(); linkDialog = true }) { Icon(Icons.Default.InsertLink, "链接") }
+                            AppIconButton(onPickImage, enabled = canAddImage) { Icon(Icons.Default.AddPhotoAlternate, if (canAddImage) "选择图片" else "最多添加 9 张图片") }
+                            if (hasImage) AppIconButton(onRemoveImage) { Icon(Icons.Default.ImageNotSupported, "删除图片") }
                         }
                         EditorToolbar.TEXT -> {
-                            IconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.PARAGRAPH)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "正文") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.TITLE)) }) { Icon(Icons.Default.Title, "一级标题") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.SUBHEADING)) }) { Icon(Icons.Default.Title, "二级标题") }
-                            IconButton({ updateSelectedSpan { it.copy(bold = !it.bold) } }) { Icon(Icons.Default.FormatBold, "粗体") }
-                            IconButton({ updateSelectedSpan { it.copy(italic = !it.italic) } }) { Icon(Icons.Default.FormatItalic, "斜体") }
-                            IconButton({ updateSelectedSpan { it.copy(underline = !it.underline) } }) { Icon(Icons.Default.FormatUnderlined, "下划线") }
-                            IconButton({ inputValue = selectedSpan(document, fieldValue)?.color.orEmpty(); colorDialog = true }) { Icon(Icons.Default.FormatColorText, "文字颜色") }
+                            AppIconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
+                            AppIconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.PARAGRAPH)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "正文") }
+                            AppIconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.TITLE)) }) { Icon(Icons.Default.Title, "一级标题") }
+                            AppIconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.SUBHEADING)) }) { Icon(Icons.Default.Title, "二级标题") }
+                            AppIconButton({ updateSelectedSpan { RichTextSpanEditor.toggle(singleBlock, selectedRange().start, selectedRange().end, com.example.any_recording.data.SpanProperty.BOLD).spans.firstOrNull { it.start <= selectedRange().start && it.end >= selectedRange().end } ?: it } }) { Icon(Icons.Default.FormatBold, "粗体") }
+                            AppIconButton({ updateSelectedSpan { RichTextSpanEditor.toggle(singleBlock, selectedRange().start, selectedRange().end, com.example.any_recording.data.SpanProperty.ITALIC).spans.firstOrNull { it.start <= selectedRange().start && it.end >= selectedRange().end } ?: it } }) { Icon(Icons.Default.FormatItalic, "斜体") }
+                            AppIconButton({ updateSelectedSpan { RichTextSpanEditor.toggle(singleBlock, selectedRange().start, selectedRange().end, com.example.any_recording.data.SpanProperty.UNDERLINE).spans.firstOrNull { it.start <= selectedRange().start && it.end >= selectedRange().end } ?: it } }) { Icon(Icons.Default.FormatUnderlined, "下划线") }
+                            AppIconButton({ inputValue = selectedSpan(document, fieldValue)?.color.orEmpty(); colorDialog = true }) { Icon(Icons.Default.FormatColorText, "文字颜色") }
                         }
                         EditorToolbar.LAYOUT -> {
-                            IconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.UNORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "无序列表") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.ORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "有序列表") }
-                            IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.START)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "左对齐") }
-                            IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.CENTER)) }) { Icon(Icons.Default.FormatAlignCenter, "居中") }
-                            IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.END)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignRight, "右对齐") }
+                            AppIconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
+                            AppIconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.UNORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "无序列表") }
+                            AppIconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.ORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "有序列表") }
+                            AppIconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.START)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "左对齐") }
+                            AppIconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.CENTER)) }) { Icon(Icons.Default.FormatAlignCenter, "居中") }
+                            AppIconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.END)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignRight, "右对齐") }
                         }
                     }
                 }

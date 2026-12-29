@@ -77,6 +77,8 @@ interface BillDao {
 data class BillPeriod(val startInclusive: Long, val endExclusive: Long, val label: String)
 data class BillTotals(val incomeMinor: Long, val expenseMinor: Long) { val netMinor: Long get() = incomeMinor - expenseMinor }
 
+data class BillPeriodCursor(val year: Int, val month: Int?, val annual: Boolean)
+
 object BillingCalculator {
     fun parseAmountMinor(text: String): Long? = runCatching {
         val value = text.trim().replace(",", "").toBigDecimal()
@@ -96,7 +98,13 @@ object BillingCalculator {
             .sortedWith(compareByDescending<BillRecord> { it.occurredAt }.thenByDescending { it.id })
     }
     fun dayLabel(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): String = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate().toString()
+
+    /** Keeps period navigation at or before the system current month/year. */
+    fun canMoveForward(cursor: BillPeriodCursor, now: java.time.LocalDate = java.time.LocalDate.now()): Boolean =
+        if (cursor.annual) cursor.year < now.year else cursor.year < now.year || (cursor.year == now.year && cursor.month.orEmpty() < now.monthValue)
 }
+
+private fun Int?.orEmpty(): Int = this ?: 1
 
 class BillRepository(private val database: RecordDatabase) {
     private val dao = database.billDao()
@@ -139,5 +147,11 @@ class BillRepository(private val database: RecordDatabase) {
         val categoryId = name?.let { dao.categoryByTypeAndName(payload.type, it)?.id ?: dao.insertCategory(BillCategory(type = payload.type, name = it, sortOrder = dao.getAllCategories().count { category -> category.type == payload.type })) }
         val now = System.currentTimeMillis(); val bill = BillRecord(type = payload.type, amountMinor = payload.amountMinor, occurredAt = payload.occurredAt, categoryId = categoryId, note = payload.note, createdAt = payload.createdAt, updatedAt = now)
         bill.copy(id = dao.insertBill(bill))
+    }
+    suspend fun importBundle(payload: BillBundleQrPayload) = database.withTransaction {
+        payload.bills.forEach { incoming ->
+            val categoryId = incoming.categoryName?.trim()?.takeIf { it.isNotEmpty() }?.let { name -> dao.categoryByTypeAndName(incoming.type, name)?.id ?: dao.insertCategory(BillCategory(type = incoming.type, name = name, sortOrder = dao.getAllCategories().count { it.type == incoming.type })) }
+            dao.insertBill(BillRecord(type = incoming.type, amountMinor = incoming.amountMinor, occurredAt = incoming.occurredAt, categoryId = categoryId, note = incoming.note, createdAt = incoming.createdAt, updatedAt = System.currentTimeMillis()))
+        }
     }
 }

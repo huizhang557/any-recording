@@ -29,7 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.any_recording.ui.common.AppIconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -82,7 +82,7 @@ fun FolderScreen(
         topBar = {
             TopAppBar(
                 title = { Text("文件夹") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }
+                navigationIcon = { AppIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }
             )
         },
         floatingActionButton = { FloatingActionButton(onClick = ::beginAddingFolder) { Icon(Icons.Default.Add, "添加文件夹") } }
@@ -190,14 +190,14 @@ private fun FolderListCard(
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (folder.locked) Icon(Icons.Default.Lock, "访问锁已启用")
-                    IconButton(onClick = onMoveUp, enabled = index > 0) {
+                    AppIconButton(onClick = onMoveUp, enabled = index > 0) {
                         Icon(Icons.Default.ArrowUpward, "上移文件夹", tint = if (index > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
                     }
-                    IconButton(onClick = onMoveDown, enabled = index < totalCount - 1) {
+                    AppIconButton(onClick = onMoveDown, enabled = index < totalCount - 1) {
                         Icon(Icons.Default.ArrowDownward, "下移文件夹", tint = if (index < totalCount - 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
                     }
-                    IconButton(onClick = onRename) { Icon(Icons.Default.Edit, "编辑${folder.name}") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除${folder.name}") }
+                    AppIconButton(onClick = onRename) { Icon(Icons.Default.Edit, "编辑${folder.name}") }
+                    AppIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除${folder.name}") }
                 }
             }
         )
