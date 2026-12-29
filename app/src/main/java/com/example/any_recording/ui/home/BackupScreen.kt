@@ -92,7 +92,7 @@ fun BackupScreen(
             }
             preview?.let { snapshot ->
                 val summary = snapshot.summary
-                Text("已读取：${summary.recordCount} 条记录、${summary.folderCount} 个文件夹、${summary.fieldCount} 个自定义字段。")
+                Text("已读取：${summary.recordCount} 条记录、${summary.folderCount} 个文件夹、${summary.fieldCount} 个自定义字段、${summary.billCount} 条账单、${summary.categoryCount} 个账单分类。")
                 if (summary.imageUriCount > 0) Text("共包含 ${summary.imageUriCount} 个图片 URI 元数据。")
                 Button(onClick = { importMode = BackupImportMode.MERGE }) { Text("合并恢复") }
                 Button(onClick = { importMode = BackupImportMode.REPLACE }) { Text("替换本地数据") }

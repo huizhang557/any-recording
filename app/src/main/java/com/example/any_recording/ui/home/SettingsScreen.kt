@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.any_recording.BuildConfig
 import com.example.any_recording.data.BrowserPreferences
 import com.example.any_recording.data.BrowserSettings
+import com.example.any_recording.data.QrImportLimitPreferences
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,9 +69,11 @@ fun SettingsScreen(
     onFolders: () -> Unit,
     onBackup: () -> Unit,
     onAbout: () -> Unit,
+    onOpenReminderDiagnostics: () -> Unit,
     onNavigateToNotes: () -> Unit,
     onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit,
+    onNavigateToBilling: () -> Unit,
     onNavigateToBrowser: () -> Unit,
     favoriteColor: String,
     pinnedColor: String,
@@ -83,7 +88,9 @@ fun SettingsScreen(
     eyeComfortEnabled: Boolean = false,
     eyeComfortStrength: Float = 0.35f,
     onEyeComfortEnabledChange: (Boolean) -> Unit = {},
-    onEyeComfortStrengthChange: (Float) -> Unit = {}
+    onEyeComfortStrengthChange: (Float) -> Unit = {},
+    qrDefaultMaxImports: Int = QrImportLimitPreferences.DEFAULT_MAX_IMPORTS,
+    onQrDefaultMaxImportsChange: (Int) -> Unit = {}
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置") }) },
@@ -93,7 +100,7 @@ fun SettingsScreen(
                 onNotes = onNavigateToNotes,
                 onFavorites = onNavigateToFavorites,
                 onTodo = onNavigateToTodo,
-                onBilling = {},
+                onBilling = onNavigateToBilling,
                 browserEnabled = browserSettings.enabled,
                 onBrowser = onNavigateToBrowser
             )
@@ -113,6 +120,8 @@ fun SettingsScreen(
                     SettingsSectionTitle("文件夹与数据迁移")
                     SettingsNavigationCard(onClick = onFolders)
                     SettingsBackupCard(onClick = onBackup)
+                    SettingsSectionTitle("提醒与通知")
+                    ReminderDiagnosticsCard(onClick = onOpenReminderDiagnostics)
                     SettingsSectionTitle("浏览器设置")
                     BrowserSettingsCard(browserSettings, onBrowserSettingsChange, onOpenBrowser)
                     SettingsTitleRow("主题背景色", onReset = onResetAppBackgroundColor)
@@ -126,6 +135,8 @@ fun SettingsScreen(
                         onEnabledChange = onEyeComfortEnabledChange,
                         onStrengthChange = onEyeComfortStrengthChange
                     )
+                    SettingsSectionTitle("二维码导入限制")
+                    QrImportLimitCard(qrDefaultMaxImports, onQrDefaultMaxImportsChange)
                     SettingsSectionTitle("应用信息")
                     SettingsInformationCard(onAbout = onAbout)
                 }
@@ -405,6 +416,22 @@ private fun SettingsBackupCard(onClick: () -> Unit) {
 }
 
 @Composable
+private fun ReminderDiagnosticsCard(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag("settings_reminder_diagnostics_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        ListItem(
+            headlineContent = { Text("提醒与通知") },
+            supportingContent = { Text("检查通知权限、通知渠道与本地提醒安排") },
+            leadingContent = { Icon(Icons.Default.Info, "提醒与通知") },
+            trailingContent = { Icon(Icons.Default.ChevronRight, "打开提醒与通知") }
+        )
+    }
+}
+
+@Composable
 private fun EyeComfortSettingsCard(
     enabled: Boolean,
     strength: Float,
@@ -432,6 +459,25 @@ private fun EyeComfortSettingsCard(
                 valueRange = 0f..1f,
                 modifier = Modifier.fillMaxWidth().testTag("eye_comfort_strength_slider")
             )
+        }
+    }
+}
+
+@Composable
+private fun QrImportLimitCard(defaultMaxImports: Int, onDefaultMaxImportsChange: (Int) -> Unit) {
+    val safeMaxImports = defaultMaxImports.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS)
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("qr_import_limit_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("默认最大导入次数：$safeMaxImports 次", style = MaterialTheme.typography.bodyLarge)
+            Text("新生成的二维码会写入此次数。限制仅在每台接收设备本机防重复导入；复制二维码到其他设备后，计数无法同步，也不能作为跨设备全局次数限制。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                IconButton(onClick = { onDefaultMaxImportsChange((safeMaxImports - 1).coerceAtLeast(QrImportLimitPreferences.MIN_IMPORTS)) }, enabled = safeMaxImports > QrImportLimitPreferences.MIN_IMPORTS) { Icon(Icons.Default.Remove, "减少二维码最大导入次数") }
+                Text("$safeMaxImports 次", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp))
+                IconButton(onClick = { onDefaultMaxImportsChange((safeMaxImports + 1).coerceAtMost(QrImportLimitPreferences.MAX_IMPORTS)) }, enabled = safeMaxImports < QrImportLimitPreferences.MAX_IMPORTS) { Icon(Icons.Default.Add, "增加二维码最大导入次数") }
+            }
         }
     }
 }

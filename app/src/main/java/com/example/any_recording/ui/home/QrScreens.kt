@@ -3,6 +3,7 @@ package com.example.any_recording.ui.home
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -55,19 +56,20 @@ import com.google.zxing.common.BitMatrix
 import java.util.concurrent.Executors
 
 @Composable
-fun QrShareDialog(encoded: String, onDismiss: () -> Unit) {
-    val bitmap = remember(encoded) { generateQrBitmap(encoded, 900) }
+fun QrShareDialog(encoded: String, maxImports: Int, onDismiss: () -> Unit) {
+    val bitmapResult = remember(encoded) { runCatching { generateQrBitmap(encoded, 900) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("便签二维码") },
         text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Image(bitmap.asImageBitmap(), "包含完整便签内容的二维码", Modifier.size(280.dp))
-            Text("二维码包含完整便签和访问锁校验信息；图片不会传输。请只向可信的人展示。", style = MaterialTheme.typography.bodySmall)
+            bitmapResult.getOrNull()?.let { Image(it.asImageBitmap(), "包含完整便签内容的二维码", Modifier.size(280.dp)) }
+            Text(bitmapResult.exceptionOrNull()?.message ?: "二维码包含完整便签和访问锁校验信息；图片不会传输。每台接收设备最多可成功导入 $maxImports 次，请只向可信的人展示。", style = MaterialTheme.typography.bodySmall, color = bitmapResult.exceptionOrNull()?.let { MaterialTheme.colorScheme.error } ?: MaterialTheme.colorScheme.onSurface)
         } },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
     )
 }
 
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QrScannerScreen(onBack: () -> Unit, onDetected: (String) -> Unit, onInvalid: (String) -> Unit) {
@@ -106,7 +108,7 @@ fun QrScannerScreen(onBack: () -> Unit, onDetected: (String) -> Unit, onInvalid:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QrImportPreviewScreen(payload: AppNoteQrPayload, onBack: () -> Unit, onImport: () -> Unit) {
+fun QrImportPreviewScreen(payload: AppNoteQrPayload, usedImports: Int, remainingImports: Int, onBack: () -> Unit, onImport: () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text("导入预览") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,12 +119,27 @@ fun QrImportPreviewScreen(payload: AppNoteQrPayload, onBack: () -> Unit, onImpor
                 Text(if (payload.locked) "记录访问锁将保留" else "记录未加锁")
             } }
             Text("警告：二维码包含完整便签、敏感字段和访问锁校验信息。导入不会包含图片。若同名文件夹不存在，将创建普通未加锁文件夹；文件夹访问锁不会迁移。", color = MaterialTheme.colorScheme.error)
-            Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("确认导入") }
+            Text("本机已成功导入 $usedImports / ${payload.maxImports} 次，剩余 $remainingImports 次。此限制仅对当前设备生效；二维码复制到其他设备无法同步计数。", color = if (remainingImports > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+            if (remainingImports == 0) Text("当前设备对此二维码的导入次数已达上限，无法继续导入。", color = MaterialTheme.colorScheme.error)
+            Button(onClick = onImport, enabled = remainingImports > 0, modifier = Modifier.fillMaxWidth()) { Text("确认导入") }
         }
     }
 }
 
+@Composable
+fun BillQrShareDialog(encoded: String, maxImports: Int, onDismiss: () -> Unit) {
+    val bitmap = remember(encoded) { generateQrBitmap(encoded, 900) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("账单二维码") }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { Image(bitmap.asImageBitmap(), "账单二维码", Modifier.size(280.dp)); Text("二维码包含账单金额、日期、分类和备注，不包含本机 ID 或便签锁信息。每台接收设备最多可成功导入 $maxImports 次。", style = MaterialTheme.typography.bodySmall) } }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BillQrImportPreviewScreen(payload: com.example.any_recording.data.AppBillQrPayload, usedImports: Int, remainingImports: Int, onBack: () -> Unit, onImport: () -> Unit) {
+    Scaffold(topBar = { TopAppBar(title = { Text("账单导入预览") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding -> Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(if (payload.type == com.example.any_recording.data.BillType.INCOME) "收入" else "支出", style = MaterialTheme.typography.titleLarge); Text(com.example.any_recording.data.BillingCalculator.formatAmount(payload.amountMinor)); Text("日期：${com.example.any_recording.data.BillingCalculator.dayLabel(payload.occurredAt)}"); Text("分类：${payload.categoryName ?: "未分类"}"); Text(payload.note.ifBlank { "（无备注）" }) } }; Text("确认后将导入账单；同类型同名分类会复用，否则创建普通用户分类。", color = MaterialTheme.colorScheme.onSurfaceVariant); Text("本机已成功导入 $usedImports / ${payload.maxImports} 次，剩余 $remainingImports 次。此限制仅对当前设备生效，无法同步到其他设备。", color = if (remainingImports > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error); if (remainingImports == 0) Text("当前设备对此二维码的导入次数已达上限，无法继续导入。", color = MaterialTheme.colorScheme.error); Button(onClick = onImport, enabled = remainingImports > 0, modifier = Modifier.fillMaxWidth()) { Text("确认导入") } } }
+}
+
 private fun generateQrBitmap(content: String, size: Int): Bitmap {
+    require(content.length <= 8_000) { "便签内容过长，无法使用单个二维码分享" }
     val matrix: BitMatrix = MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
     return Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565).apply {
         for (y in 0 until size) for (x in 0 until size) setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)

@@ -5,7 +5,13 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -213,6 +219,18 @@ fun HomeScreen(
                 trailingIcon = if (filter.query.isNotEmpty()) ({ IconButton(onClick = { onFilterChange(filter.copy(query = "")) }) { Icon(Icons.Default.Close, "清除搜索内容") } }) else null
             )
             FolderFilterRow(folders, filter, onFilterChange, onFolderUnlockRequest)
+            val changeFolderBySwipe: (Int) -> Unit = { delta ->
+                val entries = folderFilterEntries(folders)
+                val next = nextFolderFilterIndex(folderFilterIndex(filter, folders), delta, entries.size)
+                when (next) {
+                    0 -> onFilterChange(filter.copy(folderId = null, uncategorizedOnly = false))
+                    1 -> onFilterChange(filter.copy(folderId = null, uncategorizedOnly = true))
+                    else -> folders.getOrNull(next - 2)?.let { folder ->
+                        if (folder.locked) onFolderUnlockRequest(folder)
+                        else onFilterChange(filter.copy(folderId = folder.id, uncategorizedOnly = false))
+                    }
+                }
+            }
             if (records.isEmpty()) EmptyNotesState(Modifier.weight(1f), onAdd, isFavoritesScreen)
             else if (gridMode) LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(2),
@@ -223,7 +241,10 @@ fun HomeScreen(
                 items(records, key = { it.id }) { record ->
                     RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
                 }
-            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            } else LazyColumn(
+                Modifier.weight(1f).folderSwipeGesture(changeFolderBySwipe),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(records, key = { it.id }) { record ->
                     RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
                 }
@@ -236,19 +257,52 @@ private fun toggleSelection(selected: MutableList<Long>, id: Long) { if (id in s
 
 @Composable
 private fun FolderFilterRow(folders: List<Folder>, filter: RecordFilter, onFilterChange: (RecordFilter) -> Unit, onFolderUnlockRequest: (Folder) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        InputChip(filter.folderId == null && !filter.uncategorizedOnly, { onFilterChange(filter.copy(folderId = null, uncategorizedOnly = false)) }, label = { Text("全部") })
-        InputChip(filter.uncategorizedOnly, { onFilterChange(filter.copy(folderId = null, uncategorizedOnly = true)) }, label = { Text("未分类") })
-        folders.forEach { folder ->
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val selectedIndex = folderFilterIndex(filter, folders)
+    LaunchedEffect(selectedIndex, folders.size) {
+        if (listState.layoutInfo.totalItemsCount > 0) {
+            listState.animateScrollToItem(selectedIndex.coerceAtMost(listState.layoutInfo.totalItemsCount - 1))
+        }
+    }
+    LazyRow(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            InputChip(filter.folderId == null && !filter.uncategorizedOnly, { onFilterChange(filter.copy(folderId = null, uncategorizedOnly = false)) }, label = { Text("全部") })
+        }
+        item {
+            InputChip(filter.uncategorizedOnly, { onFilterChange(filter.copy(folderId = null, uncategorizedOnly = true)) }, label = { Text("未分类") })
+        }
+        items(folders, key = { it.id }) { folder ->
             InputChip(
                 filter.folderId == folder.id,
                 { if (folder.locked) onFolderUnlockRequest(folder) else onFilterChange(filter.copy(folderId = folder.id, uncategorizedOnly = false)) },
                 label = { Text(folder.name) },
-                leadingIcon = if (folder.locked) ({ Icon(Icons.Default.Lock, "访问锁") }) else null
+                leadingIcon = if (folder.locked) ({ Icon(Icons.Default.Lock, "访问锁") }) else null,
             )
         }
     }
 }
+
+private fun Modifier.folderSwipeGesture(onFolderDelta: (Int) -> Unit): Modifier = pointerInput(onFolderDelta) {
+    var distance = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { distance = 0f },
+        onHorizontalDrag = { change, dragAmount ->
+            change.consume()
+            distance += dragAmount
+        },
+        onDragEnd = {
+            if (kotlin.math.abs(distance) >= 64f) onFolderDelta(if (distance < 0f) 1 else -1)
+            distance = 0f
+        },
+        onDragCancel = { distance = 0f },
+    )
+}
+
 
 @Composable
 private fun RecordCard(record: Record, folderName: String?, imageUris: List<String>, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, nowMillis: Long, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit) {
@@ -362,11 +416,21 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
             }
         }
         if (selectionMode && grid && accessible) {
-            Checkbox(
-                checked = selected,
-                onCheckedChange = { onSelect() },
-                modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)
-            )
+            Box(
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).size(48.dp),
+                contentAlignment = Alignment.TopEnd,
+            ) {
+                Box(
+                    modifier = Modifier.size(24.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onSelect() },
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
         }
         }
     }
@@ -431,17 +495,7 @@ private fun ReminderStatusIcon(status: ReminderDueStatus, modifier: Modifier = M
 fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier, expandable: Boolean = true) {
     val context = LocalContext.current
     var expanded by remember(imageUri) { mutableStateOf(false) }
-    val bitmap = remember(imageUri) {
-        runCatching {
-            val uri = Uri.parse(imageUri)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-            val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 1600)
-            val options = BitmapFactory.Options().apply { inSampleSize = sample; inJustDecodeBounds = false }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options)?.asImageBitmap() }
-        }.getOrNull()
-    }
+    val bitmap = remember(imageUri) { decodeSampledLocalImage(context, imageUri) }
     if (bitmap != null) {
         Image(
             bitmap = bitmap,

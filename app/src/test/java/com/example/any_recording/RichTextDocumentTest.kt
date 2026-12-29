@@ -43,8 +43,39 @@ class RichTextDocumentTest {
     }
 
     @Test
+    fun allPersistedBlockTypes_roundTripWithoutLosingContinuousFlowOrder() {
+        val source = RichTextDocument(
+            blocks = RichTextBlockType.entries.mapIndexed { index, type ->
+                if (type == RichTextBlockType.IMAGE) RichTextBlock(type = type, imageUri = "content://images/$index")
+                else RichTextBlock(text = "block-$index", type = type)
+            },
+        )
+
+        val restored = RichTextJsonCodec.decodeOrNull(RichTextJsonCodec.encode(source))
+
+        assertEquals(source.normalized(), restored)
+    }
+
+    @Test
     fun unsupportedDocumentVersion_isNotRead() {
         assertNull(RichTextJsonCodec.decodeOrNull("{\"version\":99,\"blocks\":[]}"))
         assertFalse(RichTextJsonCodec.decodeOrPlainText("not json", "fallback").blocks.isEmpty())
+    }
+
+    @Test
+    fun singleLineEditorFallback_flattensNewerBlocksAndDropsEmbeddedImages() {
+        val source = RichTextDocument(
+            blocks = listOf(
+                RichTextBlock("quoted", RichTextBlockType.QUOTE),
+                RichTextBlock("code", RichTextBlockType.CODE),
+                RichTextBlock(type = RichTextBlockType.IMAGE, imageUri = "content://images/1"),
+                RichTextBlock("table", RichTextBlockType.TABLE),
+            ),
+        )
+
+        val editable = source.asSingleEditableBlock()
+
+        assertEquals(listOf("quoted\ncode\ntable"), editable.blocks.map { it.text })
+        assertEquals(listOf(RichTextBlockType.PARAGRAPH), editable.blocks.map { it.type })
     }
 }

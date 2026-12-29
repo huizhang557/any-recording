@@ -9,17 +9,20 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.net.Uri
+import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.example.any_recording.data.Record
+import com.example.any_recording.data.ReminderAlertMode
+import com.example.any_recording.data.ReminderPreferences
 
-/** Calculates and schedules one local notification for a record's selected due-date offset. */
+/** Calculates and schedules one non-exact local notification for a record's selected due-date offset. */
 object ReminderScheduler {
-    const val REMINDER_CHANNEL_ID = "due_reminders"
-    private const val REMINDER_CHANNEL_NAME = "到期提醒"
     private const val EXTRA_RECORD_ID = "record_id"
     private const val EXTRA_RECORD_TITLE = "record_title"
+    private const val OVERDUE_PREFERENCES = "reminder_overdue_delivery"
     private const val MILLIS_PER_DAY = 24L * 60L * 60L * 1_000L
     private val supportedOffsets = setOf(0, 3, 7, 30)
 
@@ -31,13 +34,35 @@ object ReminderScheduler {
         return triggerAt.takeIf { it > nowMillis }
     }
 
+    /** True when a valid reminder time has arrived and should be delivered once for this schedule. */
+    @VisibleForTesting
+    fun shouldDeliverOverdue(triggerAtMillis: Long?, nowMillis: Long, delivered: Boolean): Boolean =
+        triggerAtMillis != null && triggerAtMillis <= nowMillis && !delivered
+
+    fun scheduleMode(canScheduleExactAlarms: Boolean): String = if (canScheduleExactAlarms) "精确闹钟" else "非精确闹钟（兼容回退）"
+
     fun sync(context: Context, record: Record, nowMillis: Long = System.currentTimeMillis()) {
         cancel(context, record.id)
         if (!record.reminderEnabled || record.reminderCompleted || record.todoCompleted || record.id == 0L) return
-        val triggerAt = triggerAtMillis(record.dueAt, record.reminderOffsetDays, nowMillis) ?: return
-        createNotificationChannel(context)
-        context.getSystemService(AlarmManager::class.java)
-            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, alarmPendingIntent(context, record))
+        val triggerAt = record.dueAt?.let { it - record.reminderOffsetDays * MILLIS_PER_DAY } ?: return
+        if (triggerAt <= nowMillis) {
+            val preferences = context.getSharedPreferences(OVERDUE_PREFERENCES, Context.MODE_PRIVATE)
+            val key = "${record.id}:$triggerAt"
+            val delivered = preferences.getBoolean(key, false)
+            if (shouldDeliverOverdue(triggerAt, nowMillis, delivered)) {
+                preferences.edit().putBoolean(key, true).apply()
+                ReminderReceiver().onReceive(context, alarmIntent(context, record))
+            }
+            return
+        }
+        createNotificationChannel(context, ReminderPreferences(context).currentMode())
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val pendingIntent = alarmPendingIntent(context, record)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+        }
     }
 
     fun cancel(context: Context, recordId: Long) {
@@ -47,20 +72,41 @@ object ReminderScheduler {
         pendingIntent.cancel()
     }
 
-    internal fun createNotificationChannel(context: Context) {
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(REMINDER_CHANNEL_ID, REMINDER_CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
-        )
+    /** Channels use stable, separate IDs because Android O+ does not permit silent behavior changes after creation. */
+    internal fun createNotificationChannel(context: Context, mode: ReminderAlertMode) {
+        val channel = NotificationChannel(mode.channelId, mode.channelName, NotificationManager.IMPORTANCE_DEFAULT).apply {
+            when (mode) {
+                ReminderAlertMode.DEFAULT -> {
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+                ReminderAlertMode.VIBRATE -> {
+                    setSound(null, null)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 250, 150, 250)
+                }
+                ReminderAlertMode.RING -> {
+                    setSound(
+                        Settings.System.DEFAULT_NOTIFICATION_URI,
+                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+                    )
+                    enableVibration(false)
+                }
+            }
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    private fun alarmIntent(context: Context, record: Record): Intent = Intent(context, ReminderReceiver::class.java).apply {
+        data = reminderUri(record.id)
+        putExtra(EXTRA_RECORD_ID, record.id)
+        putExtra(EXTRA_RECORD_TITLE, record.title)
     }
 
     internal fun alarmPendingIntent(context: Context, record: Record): PendingIntent = PendingIntent.getBroadcast(
         context,
         requestCode(record.id),
-        Intent(context, ReminderReceiver::class.java).apply {
-            data = reminderUri(record.id)
-            putExtra(EXTRA_RECORD_ID, record.id)
-            putExtra(EXTRA_RECORD_TITLE, record.title)
-        },
+        alarmIntent(context, record),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
@@ -83,19 +129,18 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val recordId = ReminderScheduler.recordId(intent)
         if (recordId == 0L || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        ReminderScheduler.createNotificationChannel(context)
+        val mode = ReminderPreferences(context).currentMode()
+        ReminderScheduler.createNotificationChannel(context, mode)
         val title = ReminderScheduler.recordTitle(intent).ifBlank { "待处理提醒" }
         val contentIntent = PendingIntent.getActivity(
             context,
             recordId.hashCode(),
-            Intent(context, MainActivity::class.java).apply {
-                action = MainActivity.ACTION_OPEN_RECORD
-                putExtra(MainActivity.EXTRA_RECORD_ID, recordId)
+            MainActivity.openRecordIntent(context, recordId).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = android.app.Notification.Builder(context, ReminderScheduler.REMINDER_CHANNEL_ID)
+        val notification = android.app.Notification.Builder(context, mode.channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText("到期提醒")

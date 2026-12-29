@@ -1,5 +1,6 @@
 package com.example.any_recording
 
+import android.content.Intent
 import android.os.Bundle
 import android.Manifest
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +35,8 @@ import com.example.any_recording.data.EncryptedBackupCodec
 import com.example.any_recording.data.Folder
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordAppearancePreferences
+import com.example.any_recording.data.QrImportLimitPreferences
+import com.example.any_recording.data.QrImportUsageRepository
 
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.data.RecordSort
@@ -48,8 +52,12 @@ import com.example.any_recording.ui.home.NoteDetailScreen
 import com.example.any_recording.ui.home.PrivacyScreen
 import com.example.any_recording.ui.home.QrImportPreviewScreen
 import com.example.any_recording.ui.home.QrScannerScreen
+import com.example.any_recording.data.ReminderAlertMode
+import com.example.any_recording.data.ReminderPreferences
+import com.example.any_recording.ui.home.ReminderDiagnosticsScreen
 import com.example.any_recording.ui.home.SettingsScreen
 import com.example.any_recording.ui.home.TodoScreen
+import com.example.any_recording.ui.home.BillingScreen
 import com.example.any_recording.ui.record.EditScreen
 import com.example.any_recording.data.AppNoteQrCodec
 import com.example.any_recording.data.AppNoteQrPayload
@@ -61,23 +69,32 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_OPEN_RECORD = "com.example.any_recording.action.OPEN_RECORD"
         const val EXTRA_RECORD_ID = "record_id"
+        fun openRecordIntent(context: android.content.Context, recordId: Long): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = ACTION_OPEN_RECORD
+                putExtra(EXTRA_RECORD_ID, recordId)
+            }
+
+        fun openRecordId(intent: Intent?): Long? = parseOpenRecordId(
+            action = intent?.action,
+            recordId = intent?.getLongExtra(EXTRA_RECORD_ID, 0L) ?: 0L
+        )
     }
+
+    private var openRecordId by mutableLongStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openRecordId = openRecordId(intent) ?: 0L
         enableEdgeToEdge()
-        setContent { ThemedRecordApp(notificationRecordId = notificationRecordId(intent)) }
+        setContent { ThemedRecordApp(notificationRecordId = openRecordId.takeIf { it != 0L }) }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openRecordId = openRecordId(intent) ?: 0L
     }
-
-    private fun notificationRecordId(intent: android.content.Intent): Long? =
-        intent.takeIf { it.action == ACTION_OPEN_RECORD }
-            ?.getLongExtra(EXTRA_RECORD_ID, 0L)
-            ?.takeIf { it != 0L }
 }
 
 @Composable
@@ -99,6 +116,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     val navController = rememberNavController()
     val records by viewModel.records.collectAsStateWithLifecycle()
     val todos by viewModel.todos.collectAsStateWithLifecycle()
+    val bills by viewModel.bills.collectAsStateWithLifecycle()
+    val billCategories by viewModel.billCategories.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val operationState by viewModel.operationState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Record?>(null) }
@@ -120,15 +139,26 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         }
     }
     val context = LocalContext.current
+    val reminderPreferences = remember(context) { ReminderPreferences(context) }
+    val reminderMode by reminderPreferences.changes().collectAsStateWithLifecycle(reminderPreferences.currentMode())
+    var reminderDiagnosticRefresh by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val reminderDiagnostic = remember(records, reminderMode, reminderDiagnosticRefresh) {
+        createReminderDiagnostic(context, records, reminderMode, System.currentTimeMillis())
+    }
     val browserPreferences = remember(context) { BrowserPreferences(context) }
     val browserSettings by browserPreferences.changes().collectAsStateWithLifecycle(browserPreferences.current())
     val appearancePreferences = remember(context) { RecordAppearancePreferences(context) }
     val appearanceSettings by appearancePreferences.changes().collectAsStateWithLifecycle(appearancePreferences.current())
+    val qrImportLimitPreferences = remember(context) { QrImportLimitPreferences(context) }
+    val qrDefaultMaxImports by qrImportLimitPreferences.changes().collectAsStateWithLifecycle(qrImportLimitPreferences.currentMaxImports())
+    val qrImportUsageRepository = remember(context) { QrImportUsageRepository(context) }
     var pendingEncryptedImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var encryptedImportPassword by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
     var qrImportPayload by remember { mutableStateOf<AppNoteQrPayload?>(null) }
+    var billQrImportPayload by remember { mutableStateOf<com.example.any_recording.data.AppBillQrPayload?>(null) }
+    var billQrContent by remember { mutableStateOf<String?>(null) }
     val encryptedBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val password = pendingBackupPassword
         if (uri != null && password != null) context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray()) }
@@ -254,6 +284,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         )
     }
 
+    billQrContent?.let { encoded -> com.example.any_recording.ui.home.BillQrShareDialog(encoded, qrDefaultMaxImports) { billQrContent = null } }
+
     NavHost(navController, startDestination = "home") {
         composable("home") {
             val filter by viewModel.currentFilter.collectAsStateWithLifecycle()
@@ -304,9 +336,15 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 { record -> requestRecordAccess(record) { navController.navigate("detail/${record.id}") } },
                 { navController.navigateToTopLevel("home") },
                 { navController.navigateToTopLevel("favorites") },
+                { navController.navigateToTopLevel("billing") },
                 browserSettings.enabled,
                 { navController.navigateToTopLevel("browser") }
             )
+        }
+        composable("billing") {
+            BillingScreen(bills, billCategories, browserSettings.enabled, viewModel::saveBill, viewModel::deleteBill, viewModel::addBillCategory, viewModel::renameBillCategory, viewModel::deleteBillCategory, viewModel::reorderBillCategories,
+                { navController.navigateToTopLevel("home") }, { navController.navigateToTopLevel("favorites") }, { navController.navigateToTopLevel("todo") }, { navController.navigateToTopLevel("settings") }, { navController.navigateToTopLevel("browser") },
+                { bill, categoryName -> runCatching { com.example.any_recording.data.AppBillQrCodec.encode(com.example.any_recording.data.AppBillQrCodec.fromBill(bill, categoryName, qrDefaultMaxImports)) }.onSuccess { billQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成账单二维码") } })
         }
         composable("browser") {
             BrowserScreen(browserSettings.url) { navController.navigateToTopLevel("home") }
@@ -319,9 +357,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onFolders = { navController.navigate("folders") },
                 onBackup = { navController.navigate("backup") },
                 onAbout = { navController.navigate("about") },
+                onOpenReminderDiagnostics = { navController.navigate("reminder-diagnostics") },
                 onNavigateToNotes = { navController.navigateToTopLevel("home") },
                 onNavigateToFavorites = { navController.navigateToTopLevel("favorites") },
                 onNavigateToTodo = { navController.navigateToTopLevel("todo") },
+                onNavigateToBilling = { navController.navigateToTopLevel("billing") },
                 onNavigateToBrowser = { navController.navigateToTopLevel("browser") },
                 favoriteColor = appearanceSettings.favoriteColor,
                 pinnedColor = appearanceSettings.pinnedColor,
@@ -336,8 +376,26 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 eyeComfortEnabled = appearanceSettings.eyeComfortEnabled,
                 eyeComfortStrength = appearanceSettings.eyeComfortStrength,
                 onEyeComfortEnabledChange = appearancePreferences::updateEyeComfortEnabled,
-                onEyeComfortStrengthChange = appearancePreferences::updateEyeComfortStrength
+                onEyeComfortStrengthChange = appearancePreferences::updateEyeComfortStrength,
+                qrDefaultMaxImports = qrDefaultMaxImports,
+                onQrDefaultMaxImportsChange = qrImportLimitPreferences::updateDefaultMaxImports
 
+            )
+        }
+        composable("reminder-diagnostics") {
+            ReminderDiagnosticsScreen(
+                mode = reminderMode,
+                diagnostic = reminderDiagnostic,
+                onModeChange = { mode ->
+                    reminderPreferences.updateMode(mode)
+                    ReminderScheduler.createNotificationChannel(context, mode)
+                    reminderDiagnosticRefresh = System.currentTimeMillis()
+                },
+                onRefresh = { reminderDiagnosticRefresh = System.currentTimeMillis() },
+                onRescheduleAll = {
+                    viewModel.rescheduleAllReminders { reminderDiagnosticRefresh = System.currentTimeMillis() }
+                },
+                onBack = { navController.popBackStack() }
             )
         }
         composable("about") {
@@ -392,20 +450,54 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onDetected = { raw ->
                     runCatching { AppNoteQrCodec.decode(raw) }
                         .onSuccess { qrImportPayload = it; navController.navigate("qr-import") }
-                        .onFailure { viewModel.reportError("不是有效的随手记便签二维码"); navController.popBackStack() }
+                        .onFailure {
+                            runCatching { com.example.any_recording.data.AppBillQrCodec.decode(raw) }
+                                .onSuccess { payload -> billQrImportPayload = payload; navController.navigate("bill-qr-import") }
+                                .onFailure { viewModel.reportError("不是有效的随手记二维码"); navController.popBackStack() }
+                        }
                 },
                 onInvalid = viewModel::reportError
             )
         }
         composable("qr-import") {
             qrImportPayload?.let { payload ->
-                QrImportPreviewScreen(payload, { navController.popBackStack() }) {
+                QrImportPreviewScreen(
+                    payload = payload,
+                    usedImports = qrImportUsageRepository.usedImports(AppNoteQrCodec.MAGIC, payload.shareId),
+                    remainingImports = qrImportUsageRepository.remainingImports(AppNoteQrCodec.MAGIC, payload.shareId, payload.maxImports),
+                    onBack = { navController.popBackStack() }
+                ) {
+                    if (!qrImportUsageRepository.canImport(AppNoteQrCodec.MAGIC, payload.shareId, payload.maxImports)) {
+                        viewModel.reportError("当前设备对此二维码的导入次数已达上限")
+                        return@QrImportPreviewScreen
+                    }
                     viewModel.importQr(payload) { recordId ->
+                        qrImportUsageRepository.consumeAfterSuccess(AppNoteQrCodec.MAGIC, payload.shareId, payload.maxImports)
                         qrImportPayload = null
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && payload.reminderEnabled
                         ) viewModel.reportError("便签已导入，但未获得通知权限，提醒可能不会显示。")
                         navController.navigate("detail/$recordId") { popUpTo("home") }
+                    }
+                }
+            }
+        }
+        composable("bill-qr-import") {
+            billQrImportPayload?.let { payload ->
+                com.example.any_recording.ui.home.BillQrImportPreviewScreen(
+                    payload = payload,
+                    usedImports = qrImportUsageRepository.usedImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId),
+                    remainingImports = qrImportUsageRepository.remainingImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports),
+                    onBack = { navController.popBackStack() }
+                ) {
+                    if (!qrImportUsageRepository.canImport(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)) {
+                        viewModel.reportError("当前设备对此二维码的导入次数已达上限")
+                        return@BillQrImportPreviewScreen
+                    }
+                    viewModel.importBillQr(payload) {
+                        qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)
+                        billQrImportPayload = null
+                        navController.navigateToTopLevel("billing")
                     }
                 }
             }
@@ -417,7 +509,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             val imageUris by viewModel.recordImages(id).collectAsStateWithLifecycle(emptyList())
             record?.let { current ->
                 if (viewModel.isRecordAccessible(current)) {
-                    NoteDetailScreen(current, fields, imageUris, folders.firstOrNull { it.id == current.folderId }?.name, { navController.popBackStack() }, { navController.navigate("edit/${current.id}") }, { pendingDelete = current })
+                    NoteDetailScreen(current, fields, imageUris, folders.firstOrNull { it.id == current.folderId }?.name, qrDefaultMaxImports, { navController.popBackStack() }, { navController.navigate("edit/${current.id}") }, { pendingDelete = current })
                 } else {
                     LockedRecordPlaceholder(
                         onUnlock = { requestRecordAccess(current) {} },
@@ -488,7 +580,7 @@ private fun HomeRoute(
         onFolderUnlockRequest = onFolderUnlockRequest,
         onNavigateToNotes = { navController.navigateToTopLevel("home") },
         onNavigateToFavorites = { navController.navigateToTopLevel("favorites") }, onNavigateToTodo = { navController.navigateToTopLevel("todo") },
-        onNavigateToBilling = {},
+        onNavigateToBilling = { navController.navigateToTopLevel("billing") },
         onNavigateToSettings = { navController.navigateToTopLevel("settings") },
         onScan = onScan,
         browserEnabled = browserEnabled,

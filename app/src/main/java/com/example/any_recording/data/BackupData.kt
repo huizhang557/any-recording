@@ -18,12 +18,16 @@ import javax.crypto.spec.PBEKeySpec
 /** Portable, encrypted local backup. Image URIs are metadata only; image files are never copied. */
 data class BackupSnapshot(
     val folders: List<BackupFolder>,
-    val records: List<BackupRecord>
+    val records: List<BackupRecord>,
+    val categories: List<BackupBillCategory> = emptyList(),
+    val bills: List<BackupBillRecord> = emptyList()
 ) {
-    val summary: BackupSummary get() = BackupSummary(folders.size, records.size, records.sumOf { it.fields.size }, records.sumOf { it.imageUris.size })
+    val summary: BackupSummary get() = BackupSummary(folders.size, records.size, records.sumOf { it.fields.size }, records.sumOf { it.imageUris.size }, categories.size, bills.size)
 }
 
-data class BackupSummary(val folderCount: Int, val recordCount: Int, val fieldCount: Int, val imageUriCount: Int)
+data class BackupSummary(val folderCount: Int, val recordCount: Int, val fieldCount: Int, val imageUriCount: Int, val categoryCount: Int = 0, val billCount: Int = 0)
+data class BackupBillCategory(val exportId: String, val type: String, val name: String, val sortOrder: Int, val isSystemPreset: Boolean)
+data class BackupBillRecord(val exportId: String, val type: String, val amountMinor: Long, val occurredAt: Long, val categoryExportId: String?, val note: String, val createdAt: Long, val updatedAt: Long)
 data class BackupFolder(val exportId: String, val name: String, val sortOrder: Int, val isSystemPreset: Boolean, val locked: Boolean = false, val passwordSalt: String? = null, val passwordVerifier: String? = null)
 data class BackupRecord(
     val exportId: String,
@@ -58,12 +62,14 @@ enum class BackupImportMode { MERGE, REPLACE }
 
 /** Portable JSON payload codec. Plain JSON exports are intentionally unencrypted; callers must label this clearly. */
 object BackupJsonCodec {
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
 
     fun encode(snapshot: BackupSnapshot): ByteArray = JSONObject().apply {
         put("formatVersion", FORMAT_VERSION)
         put("folders", JSONArray(snapshot.folders.map(::folderJson)))
         put("records", JSONArray(snapshot.records.map(::recordJson)))
+        put("categories", JSONArray(snapshot.categories.map(::categoryJson)))
+        put("bills", JSONArray(snapshot.bills.map(::billJson)))
     }.toString().toByteArray(Charsets.UTF_8)
 
     fun decode(bytes: ByteArray): BackupSnapshot {
@@ -77,17 +83,23 @@ object BackupJsonCodec {
         } catch (exception: Exception) {
             throw IllegalArgumentException(exception.message ?: "备份缺少必要字段：formatVersion", exception)
         }
-        require(version == FORMAT_VERSION) { "不支持的备份数据版本：$version" }
+        require(version in 1..FORMAT_VERSION) { "不支持的备份数据版本：$version" }
         return try {
             val folders = root.requiredArray("folders").mapObjects(::folderFromJson)
             val records = root.requiredArray("records").mapObjects(::recordFromJson)
-            BackupSnapshot(folders, records)
+            val categories = root.optJSONArray("categories")?.mapObjects(::categoryFromJson).orEmpty()
+            val bills = root.optJSONArray("bills")?.mapObjects(::billFromJson).orEmpty()
+            BackupSnapshot(folders, records, categories, bills)
         } catch (exception: Exception) {
             if (exception is IllegalArgumentException && exception.message?.startsWith("备份缺少必要字段") == true) throw exception
             throw IllegalArgumentException("备份 JSON 无效或文件已损坏", exception)
         }
     }
 
+    private fun categoryJson(category: BackupBillCategory) = JSONObject().apply { put("exportId", category.exportId); put("type", category.type); put("name", category.name); put("sortOrder", category.sortOrder); put("isSystemPreset", category.isSystemPreset) }
+    private fun billJson(bill: BackupBillRecord) = JSONObject().apply { put("exportId", bill.exportId); put("type", bill.type); put("amountMinor", bill.amountMinor); put("occurredAt", bill.occurredAt); put("categoryExportId", bill.categoryExportId); put("note", bill.note); put("createdAt", bill.createdAt); put("updatedAt", bill.updatedAt) }
+    private fun categoryFromJson(json: JSONObject) = BackupBillCategory(json.requiredNonBlankString("exportId"), json.requiredNonBlankString("type"), json.requiredNonBlankString("name"), json.optInt("sortOrder"), json.optBoolean("isSystemPreset"))
+    private fun billFromJson(json: JSONObject) = BackupBillRecord(json.requiredNonBlankString("exportId"), json.requiredNonBlankString("type"), json.requiredLong("amountMinor"), json.requiredLong("occurredAt"), json.nullableString("categoryExportId"), json.requiredString("note"), json.requiredLong("createdAt"), json.requiredLong("updatedAt"))
     private fun folderJson(folder: BackupFolder) = JSONObject().apply {
         put("exportId", folder.exportId); put("name", folder.name); put("sortOrder", folder.sortOrder); put("isSystemPreset", folder.isSystemPreset); put("locked", folder.locked); put("passwordSalt", folder.passwordSalt); put("passwordVerifier", folder.passwordVerifier)
     }

@@ -5,6 +5,7 @@ import com.example.any_recording.data.AppNoteQrField
 import com.example.any_recording.data.AppNoteQrPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -24,10 +25,31 @@ class AppNoteQrCodecTest {
         assertEquals(payload, AppNoteQrCodec.decode(AppNoteQrCodec.encode(payload)))
     }
 
+    @Test fun v2RoundTrip_preservesShareMetadata() {
+        val decoded = AppNoteQrCodec.decode(AppNoteQrCodec.encode(payload.copy(maxImports = 3)))
+        assertEquals(3, decoded.maxImports)
+        assertEquals(payload.copy(maxImports = 3).shareId, decoded.shareId)
+    }
+
+    @Test fun v1Decode_usesStableFingerprintAndDefaultLimit() {
+        val encoded = encodeRaw("""{"m":"AN","v":1,"t":"note","ti":"旧便签","n":"内容","r":null,"f":null,"x":[],"d":null,"re":false,"ro":0,"rc":false,"to":false,"tc":false,"fa":false,"p":false,"b":"default","c":1,"l":false,"ps":null,"pv":null}""")
+        val first = AppNoteQrCodec.decode(encoded)
+        val second = AppNoteQrCodec.decode(encoded)
+        assertEquals(1, first.maxImports)
+        assertEquals(first.shareId, second.shareId)
+        assertTrue(first.shareId.isNotBlank())
+    }
+
+    @Test fun invalidShareMetadata_isRejected() = assertFails {
+        AppNoteQrCodec.encode(payload.copy(shareId = "not-a-uuid"))
+    }
+
     @Test fun importMapping_createsNewIdentityAndDropsImages() {
         val first = AppNoteQrCodec.toNewRecord(payload, 7L, 200L)
         val second = AppNoteQrCodec.toNewRecord(payload, 7L, 200L)
-        assertNotEquals(first.exportId, second.exportId); assertEquals(null, first.imageUri); assertEquals(true, first.locked)
+        assertNotEquals(first.exportId, second.exportId)
+        assertEquals(null, first.imageUri)
+        assertEquals(true, first.locked)
     }
 
     @Test fun invalidMagicAndVersion_areRejected() {

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
@@ -60,11 +61,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.AppNoteQrCodec
+import com.example.any_recording.data.QrImportLimitPreferences
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordField
 import com.example.any_recording.data.RichTextAlignment
 import com.example.any_recording.data.RichTextBlock
 import com.example.any_recording.data.RichTextBlockType
+import com.example.any_recording.data.RichTextImages
 import com.example.any_recording.data.RichTextJsonCodec
 import com.example.any_recording.ui.theme.recordBackgroundColor
 import com.example.any_recording.ui.home.formatRecordDate
@@ -72,12 +75,19 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<String>, folderName: String?, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<String>, folderName: String?, qrDefaultMaxImports: Int, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val visibleFields = remember { mutableStateMapOf<Long, Boolean>() }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var shareWarning by remember { mutableStateOf(false) }
     var qrContent by remember { mutableStateOf<String?>(null) }
+    var selectedImageUri by remember { mutableStateOf<String?>(null) }
+    val document = remember(record.richTextJson, record.note) {
+        RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note)
+    }
+    val viewerImageUris = remember(document, imageUris) {
+        detailViewerImageUris(RichTextImages.blockUris(document), imageUris)
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -93,53 +103,64 @@ fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<
         }
     ) { paddingValues ->
         Column(Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            NoteContentCard(record, imageUris); NoteMetadataCard(record); if (fields.isNotEmpty()) CustomFieldsCard(fields, visibleFields)
+            NoteContentCard(record, imageUris, document, onImageClick = { selectedImageUri = it }); NoteMetadataCard(record); if (fields.isNotEmpty()) CustomFieldsCard(fields, visibleFields)
         }
     }
     if (shareWarning) AlertDialog(
         onDismissRequest = { shareWarning = false }, title = { Text("生成便签二维码？") },
-        text = { Text("二维码包含完整便签、敏感字段和访问锁校验信息，任何获得二维码的人都可读取；图片不会传输。") },
+        text = { Text("二维码包含完整便签、敏感字段和访问锁校验信息，任何获得二维码的人都可读取；图片不会传输。当前二维码在每台接收设备最多可成功导入 ${qrDefaultMaxImports.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS)} 次。") },
         confirmButton = { TextButton(onClick = {
             shareWarning = false
-            runCatching { AppNoteQrCodec.encode(AppNoteQrCodec.fromRecord(record, folderName, fields)) }
+            runCatching { AppNoteQrCodec.encode(AppNoteQrCodec.fromRecord(record, folderName, fields, qrDefaultMaxImports)) }
                 .onSuccess { qrContent = it }
                 .onFailure { coroutineScope.launch { snackbarHostState.showSnackbar(it.message ?: "内容过长，无法使用单个二维码分享") } }
         }) { Text("继续") } },
         dismissButton = { TextButton(onClick = { shareWarning = false }) { Text("取消") } }
     )
-    qrContent?.let { QrShareDialog(it) { qrContent = null } }
+    qrContent?.let { encoded ->
+        QrShareDialog(
+            encoded = encoded,
+            maxImports = qrDefaultMaxImports.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS),
+            onDismiss = { qrContent = null }
+        )
+    }
+    selectedImageUri?.let { clickedUri ->
+        FullScreenImageViewer(
+            imageUris = viewerImageUris,
+            initialPage = initialViewerPage(viewerImageUris, clickedUri),
+            onDismiss = { selectedImageUri = null }
+        )
+    }
 }
 
-@Composable private fun NoteContentCard(record: Record, imageUris: List<String>) { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+@Composable private fun NoteContentCard(record: Record, imageUris: List<String>, document: com.example.any_recording.data.RichTextDocument, onImageClick: (String) -> Unit) { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = recordBackgroundColor(record.backgroundColorId))) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(record.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.headlineSmall)
     Text("更新于 ${formatRecordDate(record.updatedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (imageUris.isNotEmpty()) {
+    val hasEmbeddedImages = RichTextImages.blockUris(document).isNotEmpty()
+    if (imageUris.isNotEmpty() && !hasEmbeddedImages) {
         val pagerState = rememberPagerState(pageCount = { imageUris.size })
         Box(Modifier.fillMaxWidth()) {
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().height(220.dp)) { page ->
-                SafeImagePreview(imageUris[page], Modifier.fillMaxSize())
+                SafeImagePreview(imageUris[page], Modifier.fillMaxSize().clickable { onImageClick(imageUris[page]) }, expandable = false)
             }
-            if (imageUris.size > 1) Text(
-                "${pagerState.currentPage + 1}/${imageUris.size}",
-                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(8.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            if (imageUris.size > 1) Text("${pagerState.currentPage + 1}/${imageUris.size}", modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
         }
     }
-    val document = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note)
-    if (document.plainText().isNotBlank()) {
+    if (document.blocks.any { it.type != RichTextBlockType.IMAGE || it.imageUri != null }) {
         HorizontalDivider()
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 var orderedListNumber = 0
                 document.blocks.forEach { block ->
-                    val prefix = when (block.type) {
-                        RichTextBlockType.ORDERED_LIST -> "${++orderedListNumber}. "
-                        RichTextBlockType.UNORDERED_LIST -> { orderedListNumber = 0; "• " }
-                        else -> { orderedListNumber = 0; "" }
+                    if (block.type == RichTextBlockType.IMAGE) {
+                        orderedListNumber = 0
+                        block.imageUri?.let { imageUri ->
+                            SafeImagePreview(imageUri, Modifier.fillMaxWidth().height(220.dp).clickable { onImageClick(imageUri) }, expandable = false)
+                        }
+                    } else {
+                        val prefix = when (block.type) { RichTextBlockType.ORDERED_LIST -> "${++orderedListNumber}. "; RichTextBlockType.UNORDERED_LIST -> { orderedListNumber = 0; "• " }; else -> { orderedListNumber = 0; "" } }
+                        RichTextBlockContent(block, prefix)
                     }
-                    RichTextBlockContent(block, prefix)
                 }
             }
         }
@@ -149,21 +170,22 @@ fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<
 @Composable private fun RichTextBlockContent(block: RichTextBlock, prefix: String = "") {
     val context = LocalContext.current
     val rendered = richTextAnnotatedString(block)
-    val text = buildAnnotatedString {
-        append(prefix)
-        append(rendered)
+    val text = buildAnnotatedString { append(prefix); append(rendered) }
+    val textStyle = when (block.type) {
+        RichTextBlockType.TITLE -> MaterialTheme.typography.headlineSmall
+        RichTextBlockType.SUBHEADING -> MaterialTheme.typography.titleMedium
+        RichTextBlockType.CODE, RichTextBlockType.TABLE -> MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        else -> MaterialTheme.typography.bodyLarge
     }
-    val textStyle = when (block.type) { RichTextBlockType.TITLE -> MaterialTheme.typography.headlineSmall; RichTextBlockType.SUBHEADING -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge }
-    ClickableText(
-        text = text,
-        style = textStyle.copy(textAlign = when (block.alignment) { RichTextAlignment.START -> TextAlign.Start; RichTextAlignment.CENTER -> TextAlign.Center; RichTextAlignment.END -> TextAlign.End }),
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { offset ->
-            text.getStringAnnotations("url", offset, offset).firstOrNull()?.let { annotation ->
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) }
-            }
-        }
-    )
+    val content: @Composable () -> Unit = {
+        ClickableText(text = text, style = textStyle.copy(textAlign = when (block.alignment) { RichTextAlignment.START -> TextAlign.Start; RichTextAlignment.CENTER -> TextAlign.Center; RichTextAlignment.END -> TextAlign.End }), modifier = Modifier.fillMaxWidth().padding(8.dp), onClick = { offset -> text.getStringAnnotations("url", offset, offset).firstOrNull()?.let { annotation -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) } } })
+    }
+    when (block.type) {
+        RichTextBlockType.QUOTE -> Box(Modifier.fillMaxWidth().padding(start = 8.dp)) { androidx.compose.material3.VerticalDivider(Modifier.align(androidx.compose.ui.Alignment.CenterStart)); Box(Modifier.padding(start = 12.dp)) { content() } }
+        RichTextBlockType.CODE -> androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { content() }
+        RichTextBlockType.TABLE -> androidx.compose.material3.Surface(border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { content() }
+        else -> content()
+    }
 }
 
 private fun richTextAnnotatedString(block: RichTextBlock): AnnotatedString = buildAnnotatedString {

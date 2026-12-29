@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.any_recording.data.BackupImportMode
+import com.example.any_recording.data.BillCategory
+import com.example.any_recording.data.BillRecord
+import com.example.any_recording.data.BillRepository
+import com.example.any_recording.data.AppBillQrPayload
 import com.example.any_recording.data.BackupSnapshot
 import com.example.any_recording.data.Folder
 import com.example.any_recording.data.Record
@@ -30,10 +34,13 @@ sealed interface RecordOperationState {
 class RecordViewModel(app: Application) : AndroidViewModel(app) {
     private val database = RecordDatabase.get(app)
     private val repository = RecordRepository(database)
+    private val billRepository = BillRepository(database)
     private val unlocks = com.example.any_recording.data.SessionUnlocks()
     private val filter = MutableStateFlow(RecordFilter())
     val currentFilter: StateFlow<RecordFilter> = filter.asStateFlow()
     val folders = repository.folders.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val bills = billRepository.bills.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val billCategories = billRepository.categories.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val allRecords = repository.records.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recordImages = repository.allImages.map { images -> images.groupBy { it.recordId }.mapValues { (_, values) -> values.map { it.imageUri } } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -103,6 +110,16 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun reorderFolders(folders: List<Folder>) = runOperation { repository.reorderFolders(folders) }
     fun deleteFolder(folder: Folder) = runOperation { repository.deleteFolder(folder.id) }
+    fun saveBill(bill: BillRecord) = runOperation { billRepository.saveBill(bill) }
+    fun deleteBill(bill: BillRecord) = runOperation { billRepository.deleteBill(bill) }
+    fun addBillCategory(type: String, name: String) = runOperation { billRepository.addCategory(type, name, billCategories.value.count { it.type == type }) }
+    fun renameBillCategory(category: BillCategory, name: String) = runOperation { billRepository.renameCategory(category, name) }
+    fun deleteBillCategory(category: BillCategory) = runOperation { billRepository.deleteCategory(category) }
+    fun reorderBillCategories(categories: List<BillCategory>) = runOperation { billRepository.reorder(categories) }
+    fun importBillQr(payload: AppBillQrPayload, onSuccess: (() -> Unit)? = null) = runOperation {
+        billRepository.importQr(payload)
+        onSuccess?.invoke()
+    }
     fun setRecordPassword(record: Record, password: String?) {
         val activePassword = password?.takeIf { it.isNotBlank() }
         val salt = activePassword?.let { com.example.any_recording.data.AccessLock.salt() }
@@ -143,6 +160,12 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         val imported = repository.importQr(payload)
         ReminderScheduler.sync(getApplication(), imported)
         onSuccess(imported.id)
+    }
+    fun rescheduleAllReminders(onComplete: (() -> Unit)? = null) = runOperation {
+        repository.recordsWithReminders().forEach { record ->
+            ReminderScheduler.sync(getApplication(), record)
+        }
+        onComplete?.invoke()
     }
     fun clearOperationError() { _operationState.value = RecordOperationState.Idle }
     fun reportError(message: String) { _operationState.value = RecordOperationState.Error(message) }

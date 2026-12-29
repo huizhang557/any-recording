@@ -75,6 +75,7 @@ import com.example.any_recording.data.RichTextBlock
 import com.example.any_recording.data.RichTextBlockType
 import com.example.any_recording.data.RichTextDocument
 import com.example.any_recording.data.RichTextSpan
+import com.example.any_recording.data.RichTextSpanEditor
 import com.example.any_recording.data.RichTextValidator
 import com.example.any_recording.data.applyRichTextValueChange
 import com.example.any_recording.data.replaceRichTextRange
@@ -99,6 +100,8 @@ fun SingleLineRichTextEditor(
     var colorDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
     var inputValue by remember { mutableStateOf("") }
+    var lastSelection by remember { mutableStateOf(TextRange.Zero) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(singleBlock.text) {
         if (fieldValue.text != singleBlock.text) fieldValue = fieldValue.copy(text = singleBlock.text, selection = fieldValue.selection.coerceIn(0, singleBlock.text.length))
@@ -140,8 +143,9 @@ fun SingleLineRichTextEditor(
                 BasicTextField(
                     value = fieldValue,
                     onValueChange = { changed ->
-                        val updated = applyRichTextValueChange(singleBlock, fieldValue.text, changed.text)
                         fieldValue = changed
+                        if (!changed.selection.collapsed) lastSelection = changed.selection
+                        val updated = applyRichTextValueChange(document.asSingleEditableBlock().blocks.single(), fieldValue.text, changed.text)
                         updateBlock(updated)
                     },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 264.dp).padding(12.dp),
@@ -166,9 +170,9 @@ fun SingleLineRichTextEditor(
                         }
                         EditorToolbar.TEXT -> {
                             IconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.PARAGRAPH)) }) { Text("¶") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.TITLE)) }) { Text("H1") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.SUBHEADING)) }) { Text("H2") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.PARAGRAPH)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "正文") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.TITLE)) }) { Icon(Icons.Default.Title, "一级标题") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.SUBHEADING)) }) { Icon(Icons.Default.Title, "二级标题") }
                             IconButton({ updateSelectedSpan { it.copy(bold = !it.bold) } }) { Icon(Icons.Default.FormatBold, "粗体") }
                             IconButton({ updateSelectedSpan { it.copy(italic = !it.italic) } }) { Icon(Icons.Default.FormatItalic, "斜体") }
                             IconButton({ updateSelectedSpan { it.copy(underline = !it.underline) } }) { Icon(Icons.Default.FormatUnderlined, "下划线") }
@@ -176,7 +180,7 @@ fun SingleLineRichTextEditor(
                         }
                         EditorToolbar.LAYOUT -> {
                             IconButton({ toolbar = EditorToolbar.DEFAULT }) { Icon(Icons.AutoMirrored.Filled.Undo, "返回") }
-                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.UNORDERED_LIST)) }) { Text("•") }
+                            IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.UNORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "无序列表") }
                             IconButton({ updateBlock(singleBlock.copy(type = RichTextBlockType.ORDERED_LIST)) }) { Icon(Icons.Default.FormatListNumbered, "有序列表") }
                             IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.START)) }) { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, "左对齐") }
                             IconButton({ updateBlock(singleBlock.copy(alignment = RichTextAlignment.CENTER)) }) { Icon(Icons.Default.FormatAlignCenter, "居中") }
@@ -186,11 +190,19 @@ fun SingleLineRichTextEditor(
                 }
             }
         }
+        validationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Text("格式会在编辑区域实时显示；链接编辑时仅显示样式。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
     if (clearDialog) AlertDialog(onDismissRequest = { clearDialog = false }, title = { Text("清理全部文本？") }, text = { Text("将清空正文及文字格式，已添加图片不会删除。") }, confirmButton = { TextButton({ fieldValue = TextFieldValue(""); updateBlock(singleBlock.copy(text = "", spans = emptyList())); clearDialog = false }) { Text("清理") } }, dismissButton = { TextButton({ clearDialog = false }) { Text("取消") } })
-    if (linkDialog) AlertDialog(onDismissRequest = { linkDialog = false }, title = { Text("设置链接") }, text = { OutlinedTextField(inputValue, { inputValue = it }, label = { Text("http(s)://…") }, singleLine = true, keyboardOptions = KeyboardOptions.Default) }, confirmButton = { TextButton({ if (RichTextValidator.isSafeLink(inputValue)) updateSelectedSpan { it.copy(link = inputValue) }; linkDialog = false }) { Text("应用") } }, dismissButton = { TextButton({ linkDialog = false }) { Text("取消") } })
+    if (linkDialog) AlertDialog(onDismissRequest = { linkDialog = false }, title = { Text("设置链接") }, text = { OutlinedTextField(inputValue, { inputValue = it; validationError = null }, label = { Text("http(s)://…（留空移除）") }, singleLine = true, keyboardOptions = KeyboardOptions.Default) }, confirmButton = { TextButton({
+        val selection = lastSelection.takeIf { it.start != it.end } ?: fieldValue.selection
+        val block = document.asSingleEditableBlock().blocks.single()
+        val link = inputValue.trim().ifBlank { null }
+        if (link == null || RichTextValidator.isSafeLink(link)) {
+            updateBlock(RichTextSpanEditor.setLink(block, selection.start, selection.end, link)); validationError = null; linkDialog = false
+        } else validationError = "链接必须是有效的 http:// 或 https:// 地址"
+    }) { Text("应用") } }, dismissButton = { TextButton({ linkDialog = false }) { Text("取消") } })
     if (colorDialog) AlertDialog(onDismissRequest = { colorDialog = false }, title = { Text("设置文字颜色") }, text = { OutlinedTextField(inputValue, { inputValue = it }, label = { Text("#RRGGBB") }, singleLine = true) }, confirmButton = { TextButton({ if (RichTextValidator.isSafeColor(inputValue)) updateSelectedSpan { it.copy(color = inputValue) }; colorDialog = false }) { Text("应用") } }, dismissButton = { TextButton({ colorDialog = false }) { Text("取消") } })
 }
 

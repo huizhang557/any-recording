@@ -42,6 +42,7 @@ fun TodoScreen(
     onUnlockRequest: (Record) -> Unit = {},
     onNavigateToNotes: () -> Unit,
     onNavigateToFavorites: () -> Unit,
+    onNavigateToBilling: () -> Unit,
     browserEnabled: Boolean,
     onNavigateToBrowser: () -> Unit
 ) {
@@ -53,7 +54,7 @@ fun TodoScreen(
                 onNotes = onNavigateToNotes,
                 onFavorites = onNavigateToFavorites,
                 onTodo = {},
-                onBilling = {},
+                onBilling = onNavigateToBilling,
                 browserEnabled = browserEnabled,
                 onBrowser = onNavigateToBrowser
             )
