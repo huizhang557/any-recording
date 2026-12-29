@@ -239,14 +239,14 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(records, key = { it.id }) { record ->
-                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
+                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) }, changeFolderBySwipe)
                 }
             } else LazyColumn(
-                Modifier.weight(1f).folderSwipeGesture(changeFolderBySwipe),
+                Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(records, key = { it.id }) { record ->
-                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
+                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) }, changeFolderBySwipe)
                 }
             }
         }
@@ -262,7 +262,8 @@ private fun FolderFilterRow(folders: List<Folder>, filter: RecordFilter, onFilte
     val selectedIndex = folderFilterIndex(filter, folders)
     LaunchedEffect(selectedIndex, folders.size) {
         if (listState.layoutInfo.totalItemsCount > 0) {
-            listState.animateScrollToItem(selectedIndex.coerceAtMost(listState.layoutInfo.totalItemsCount - 1))
+            val target = selectedIndex.coerceAtMost(listState.layoutInfo.totalItemsCount - 1)
+            listState.animateScrollToItem(target, scrollOffset = -80)
         }
     }
     LazyRow(
@@ -305,13 +306,17 @@ private fun Modifier.folderSwipeGesture(onFolderDelta: (Int) -> Unit): Modifier 
 
 
 @Composable
-private fun RecordCard(record: Record, folderName: String?, imageUris: List<String>, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, nowMillis: Long, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit) {
+private fun RecordCard(record: Record, folderName: String?, imageUris: List<String>, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, nowMillis: Long, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit, onFolderDelta: (Int) -> Unit) {
     var imageIndex by remember(record.id, imageUris) { mutableStateOf(0) }
     val dueStatus = reminderDueStatus(record, nowMillis)
     val safeImageIndex = imageIndex.coerceIn(0, (imageUris.size - 1).coerceAtLeast(0))
     Card(
         onClick = when { selectionMode && accessible -> onSelect; selectionMode -> ({ }); else -> onClick },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(
+            // Image previews own horizontal interaction (expand/thumbnail controls), so only
+            // text-only cards participate in folder swipes.
+            if (imageUris.isEmpty()) Modifier.folderSwipeGesture(onFolderDelta) else Modifier
+        ),
         colors = CardDefaults.cardColors(
             containerColor = recordBackgroundColor(cardBackgroundColor),
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -417,7 +422,7 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
         }
         if (selectionMode && grid && accessible) {
             Box(
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).size(48.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 0.dp, end = 0.dp).size(48.dp),
                 contentAlignment = Alignment.TopEnd,
             ) {
                 Box(

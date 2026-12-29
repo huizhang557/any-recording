@@ -1,6 +1,8 @@
 package com.example.any_recording.ui.home
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.BuildConfig
 import com.example.any_recording.data.BrowserPreferences
@@ -452,14 +457,44 @@ private fun EyeComfortSettingsCard(
                 Switch(checked = enabled, onCheckedChange = onEnabledChange)
             }
             Text("护眼强度 ${(safeStrength * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
+            EyeComfortSlider(
                 value = safeStrength,
-                onValueChange = onStrengthChange,
                 enabled = enabled,
-                valueRange = 0f..1f,
-                modifier = Modifier.fillMaxWidth().testTag("eye_comfort_strength_slider")
+                onValueChange = onStrengthChange,
+                modifier = Modifier.fillMaxWidth().testTag("eye_comfort_strength_slider"),
             )
         }
+    }
+}
+
+@Composable
+private fun EyeComfortSlider(value: Float, enabled: Boolean, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val activeColor = MaterialTheme.colorScheme.primary
+    val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Canvas(
+        modifier = modifier.height(32.dp)
+            .pointerInput(enabled) {
+                detectTapGestures { position ->
+                    if (enabled) onValueChange((position.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(enabled) {
+                detectHorizontalDragGestures { change, _ ->
+                    if (enabled) {
+                        change.consume()
+                        onValueChange((change.position.x / size.width).coerceIn(0f, 1f))
+                    }
+                }
+            },
+    ) {
+        val y = size.height / 2f
+        val start = 8.dp.toPx()
+        val end = size.width - start
+        val thumbX = start + (end - start) * value
+        drawLine(trackColor, Offset(start, y), Offset(end, y), 4.dp.toPx(), StrokeCap.Round)
+        drawLine(activeColor, Offset(start, y), Offset(thumbX, y), 4.dp.toPx(), StrokeCap.Round)
+        drawCircle(if (enabled) activeColor else disabledColor, 10.dp.toPx(), Offset(thumbX, y))
     }
 }
 

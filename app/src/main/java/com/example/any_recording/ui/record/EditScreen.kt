@@ -2,6 +2,7 @@ package com.example.any_recording.ui.record
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -257,9 +258,13 @@ fun EditScreen(
                                         imageUris.remove(imageUri)
                                         imagesEdited = true
                                     },
-                                    modifier = Modifier.align(Alignment.TopEnd),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(40.dp)
+                                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
                                 ) {
-                                    Icon(Icons.Default.Delete, "删除这张图片")
+                                    Icon(Icons.Default.Delete, "删除这张图片", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
@@ -363,7 +368,7 @@ private fun OrganizationSection(
             ExposedDropdownMenuBox(
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(56.dp),
             ) {
                 OutlinedTextField(
                     value = folders.firstOrNull { it.id == record.folderId }?.name ?: "未分类",
@@ -393,7 +398,7 @@ private fun OrganizationSection(
                     }
                 }
             }
-            IconButton(onClick = onAddFolder) {
+            androidx.compose.material3.FilledTonalIconButton(onClick = onAddFolder, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Default.CreateNewFolder, "快速新建文件夹")
             }
         }
