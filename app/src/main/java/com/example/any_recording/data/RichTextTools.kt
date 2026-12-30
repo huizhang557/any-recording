@@ -118,3 +118,39 @@ object RichTextInterchangeCodec {
     private fun stripTags(value: String): String = value.replace(Regex("(?is)<br\\s*/?>"), "\n").replace(Regex("(?is)<[^>]+>"), "").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
     private fun escape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
+
+/** Builds a safe text-only Markdown representation for sharing one note. */
+object NoteMarkdownCodec {
+    fun encode(
+        record: Record,
+        fields: List<RecordField>,
+        imageUris: List<String>,
+        folderName: String? = null,
+    ): String {
+        val document = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note)
+        val output = mutableListOf<String>()
+        output += "# ${escape(record.title.ifBlank { "无标题便签" })}"
+        folderName?.takeIf { it.isNotBlank() }?.let { output += "- 文件夹：${escape(it)}" }
+        output += "- 类型：${escape(record.type)}"
+        output += "- 待办：${if (record.isTodo) if (record.todoCompleted) "已完成" else "未完成" else "否"}"
+        if (record.dueAt != null) output += "- 提醒：${if (record.reminderEnabled) "已设置（${record.dueAt}）" else "未启用" }"
+        output += ""
+        val text = RichTextInterchangeCodec.toMarkdown(document)
+            .lineSequence()
+            .filterNot { it.startsWith("![") }
+            .joinToString("\n") { escape(it) }
+        if (text.isNotBlank()) output += text
+        imageUris.forEachIndexed { index, _ -> output += "[图片 ${index + 1}：图片文件未包含在本次文本分享中]" }
+        if (fields.isNotEmpty()) {
+            output += ""
+            output += "## 自定义字段"
+            fields.forEach { field ->
+                val value = if (field.sensitive) "（敏感字段未分享）" else escape(field.fieldValue)
+                output += "- ${escape(field.fieldKey)}：$value"
+            }
+        }
+        return output.joinToString("\n").trim() + "\n"
+    }
+
+    private fun escape(value: String): String = value.replace(Regex("([\\\\`*_{}\\[\\]()#+.!|<>~-])"), "\\\\$1")
+}

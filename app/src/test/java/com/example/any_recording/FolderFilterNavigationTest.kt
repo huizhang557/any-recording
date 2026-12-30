@@ -1,9 +1,11 @@
 package com.example.any_recording
 
 import com.example.any_recording.data.Folder
+import com.example.any_recording.data.FolderSwipeDirection
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.ui.home.folderFilterEntries
 import com.example.any_recording.ui.home.folderFilterIndex
+import com.example.any_recording.ui.home.folderNavigationDelta
 import com.example.any_recording.ui.home.folderSwipeDelta
 import com.example.any_recording.ui.home.nextFolderFilterIndex
 import org.junit.Assert.assertEquals
@@ -28,6 +30,20 @@ class FolderFilterNavigationTest {
         assertEquals(0, nextFolderFilterIndex(1, -1, folderFilterEntries(folders).size))
     }
 
+    @Test fun swipeDirectionMappingSupportsBothSettings() {
+        assertEquals(1, folderNavigationDelta(-1, FolderSwipeDirection.LEFT_TO_NEXT))
+        assertEquals(-1, folderNavigationDelta(1, FolderSwipeDirection.LEFT_TO_NEXT))
+        assertEquals(-1, folderNavigationDelta(-1, FolderSwipeDirection.LEFT_TO_PREVIOUS))
+        assertEquals(1, folderNavigationDelta(1, FolderSwipeDirection.LEFT_TO_PREVIOUS))
+    }
+
+    @Test fun defaultSwipeDirectionIsLeftToNext() {
+        assertEquals(FolderSwipeDirection.LEFT_TO_NEXT, FolderSwipeDirection.fromStorage(null))
+        assertEquals(FolderSwipeDirection.LEFT_TO_NEXT, FolderSwipeDirection.fromStorage("unknown"))
+        assertEquals(FolderSwipeDirection.LEFT_TO_PREVIOUS, FolderSwipeDirection.fromStorage(FolderSwipeDirection.LEFT_TO_PREVIOUS.name))
+        assertEquals(FolderSwipeDirection.LEFT_TO_NEXT, FolderSwipeDirection.fromStorage(FolderSwipeDirection.LEFT_TO_NEXT.name))
+    }
+
     @Test fun oneCompletedGestureEmitsAtMostOneDelta() {
         assertEquals(-1, folderSwipeDelta(-96f, 12f))
         assertEquals(1, folderSwipeDelta(96f, 12f))
@@ -45,5 +61,4 @@ class FolderFilterNavigationTest {
         assertEquals(1, folderSwipeDelta(65f, -10f))
         assertEquals(null, folderSwipeDelta(63f, 0f))
     }
-
 }

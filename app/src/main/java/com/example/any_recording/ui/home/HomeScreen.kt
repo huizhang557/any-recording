@@ -104,6 +104,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 import com.example.any_recording.data.Folder
+import com.example.any_recording.data.FolderSwipeDirection
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.data.RecordSort
@@ -135,7 +136,8 @@ fun HomeScreen(
     isFavoritesScreen: Boolean = false,
     favoriteBackgroundColor: String? = null,
     pinnedBackgroundColor: String? = null,
-    regularBackgroundColor: String? = null
+    regularBackgroundColor: String? = null,
+    folderSwipeDirection: FolderSwipeDirection = FolderSwipeDirection.LEFT_TO_NEXT
 ) {
     var searchVisible by remember(isFavoritesScreen) { mutableStateOf(filter.query.isNotBlank()) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -225,7 +227,11 @@ fun HomeScreen(
             FolderFilterRow(folders, filter, onFilterChange, onFolderUnlockRequest)
             val changeFolderBySwipe: (Int) -> Unit = { delta ->
                 val entries = folderFilterEntries(folders)
-                val next = nextFolderFilterIndex(folderFilterIndex(filter, folders), delta, entries.size)
+                val next = nextFolderFilterIndex(
+                    folderFilterIndex(filter, folders),
+                    folderNavigationDelta(delta, folderSwipeDirection),
+                    entries.size
+                )
                 when (next) {
                     0 -> onFilterChange(filter.copy(folderId = null, uncategorizedOnly = false))
                     1 -> onFilterChange(filter.copy(folderId = null, uncategorizedOnly = true))
@@ -358,19 +364,14 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
                                         onClick = { imageIndex = if (safeImageIndex == 0) imageUris.lastIndex else safeImageIndex - 1 },
                                         modifier = Modifier.align(Alignment.CenterStart),
                                     ) {
-                                        Box(
-                                            modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一张图片", Modifier.size(16.dp)) }
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "上一张图片", Modifier.size(20.dp))
                                     }
                                     AppCompactIconButton(
                                         onClick = { imageIndex = if (safeImageIndex == imageUris.lastIndex) 0 else safeImageIndex + 1 },
                                         modifier = Modifier.align(Alignment.CenterEnd),
+                                        contentDescription = "下一张图片",
                                     ) {
-                                        Box(
-                                            modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一张图片", Modifier.size(16.dp)) }
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, "下一张图片", Modifier.size(20.dp))
                                     }
                                     Text(
                                         "${safeImageIndex + 1} / ${imageUris.size}",
@@ -514,7 +515,12 @@ private fun ReminderStatusIcon(status: ReminderDueStatus, modifier: Modifier = M
 }
 
 @Composable
-fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier, expandable: Boolean = true) {
+fun SafeImagePreview(
+    imageUri: String,
+    modifier: Modifier = Modifier,
+    expandable: Boolean = true,
+    contentScale: ContentScale = ContentScale.Fit,
+) {
     val context = LocalContext.current
     var expanded by remember(imageUri) { mutableStateOf(false) }
     val bitmap = remember(imageUri) { decodeSampledLocalImage(context, imageUri) }
@@ -523,7 +529,7 @@ fun SafeImagePreview(imageUri: String, modifier: Modifier = Modifier, expandable
             bitmap = bitmap,
             contentDescription = "便签图片，点击放大查看",
             modifier = if (expandable) modifier.clickable { expanded = !expanded } else modifier,
-            contentScale = ContentScale.Fit
+            contentScale = contentScale
         )
         if (expanded) {
             Dialog(

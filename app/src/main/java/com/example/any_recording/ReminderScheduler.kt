@@ -12,11 +12,13 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.ReminderAlertMode
 import com.example.any_recording.data.ReminderPreferences
+import kotlinx.coroutines.launch
 
 /** Calculates and schedules one non-exact local notification for a record's selected due-date offset. */
 object ReminderScheduler {
@@ -117,8 +119,12 @@ object ReminderScheduler {
         PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
     )
 
-    private fun reminderUri(recordId: Long): Uri = Uri.parse("any-recording://reminder/$recordId")
-    private fun requestCode(recordId: Long): Int = recordId.hashCode()
+    internal fun reminderData(recordId: Long): Uri = Uri.parse(reminderDataString(recordId))
+    internal fun reminderDataString(recordId: Long): String = "any-recording://reminder/$recordId"
+    internal fun requestCodeFor(recordId: Long): Int = recordId.hashCode()
+
+    private fun reminderUri(recordId: Long): Uri = reminderData(recordId)
+    private fun requestCode(recordId: Long): Int = requestCodeFor(recordId)
 
     internal fun recordId(intent: Intent): Long = intent.getLongExtra(EXTRA_RECORD_ID, 0L)
     internal fun recordTitle(intent: Intent): String = intent.getStringExtra(EXTRA_RECORD_TITLE).orEmpty()
@@ -128,17 +134,41 @@ object ReminderScheduler {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val recordId = ReminderScheduler.recordId(intent)
-        if (recordId == 0L || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (recordId == 0L) return
+        val pendingResult = goAsync()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                val appContext = context.applicationContext
+                val storedRecord = runCatching {
+                    com.example.any_recording.data.RecordRepository(
+                        com.example.any_recording.data.RecordDatabase.get(appContext),
+                    ).recordSnapshot(recordId)
+                }.getOrNull()
+                val title = storedRecord?.title?.ifBlank { null }
+                    ?: ReminderScheduler.recordTitle(intent).ifBlank { "待处理提醒" }
+                postNotification(appContext, recordId, title)
+            } catch (exception: Exception) {
+                Log.e("ReminderReceiver", "Failed to deliver reminder $recordId", exception)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun postNotification(context: Context, recordId: Long, title: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Log.w("ReminderReceiver", "Notification permission is not granted; reminder $recordId was not posted")
+            return
+        }
         val mode = ReminderPreferences(context).currentMode()
         ReminderScheduler.createNotificationChannel(context, mode)
-        val title = ReminderScheduler.recordTitle(intent).ifBlank { "待处理提醒" }
         val contentIntent = PendingIntent.getActivity(
             context,
-            recordId.hashCode(),
+            ReminderScheduler.requestCodeFor(recordId),
             MainActivity.openRecordIntent(context, recordId).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = android.app.Notification.Builder(context, mode.channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -147,6 +177,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .build()
-        context.getSystemService(NotificationManager::class.java).notify(recordId.hashCode(), notification)
+        context.getSystemService(NotificationManager::class.java)
+            .notify(ReminderScheduler.requestCodeFor(recordId), notification)
     }
 }

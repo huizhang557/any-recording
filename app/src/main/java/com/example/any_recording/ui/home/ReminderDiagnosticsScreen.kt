@@ -65,7 +65,8 @@ fun ReminderDiagnosticsScreen(
                     Text("当前机制", style = MaterialTheme.typography.titleMedium)
                     Text("每条便签保存时，都会按到期日减提前天数设置一次 AlarmManager 闹钟；不是轮询，也不是实时计时器。")
                     Text("列表或网格每分钟刷新仅更新界面状态，不决定系统通知。")
-                    Text("系统或厂商省电策略可能延后此非精确闹钟。通知点击会打开对应便签详情。", style = MaterialTheme.typography.bodySmall)
+                    Text("从最近任务列表划掉应用不会等同于系统设置中的“强行停止”：本页提醒使用系统 AlarmManager 显式广播，应用进程不存在时系统仍可启动 Receiver。强行停止、关闭通知权限或厂商电池策略可能阻止/延后提醒，应用无法绕过这些系统限制。", style = MaterialTheme.typography.bodySmall)
+
                 }
             }
             Card(Modifier.fillMaxWidth()) {

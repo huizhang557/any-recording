@@ -148,7 +148,10 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 如果设备上安装了不同签名的 Release APK，需要先备份本地数据并卸载旧包；Android 不允许用 Debug 签名覆盖同包名的 Release 签名应用。
 
-## Release 签名
+## 图片存储（第二阶段）
+
+从系统图片选择器添加到便签的图片会先复制到应用私有目录 `filesDir/record_images`，数据库仅保存不含真实路径的 `app-image://private/<UUID>.<扩展名>` 标识。因此删除或撤销原始 `content://`/`file://` 图片权限后，便签仍可查看。图片文件会随应用卸载而删除；当前二维码和备份协议保持原状，仍不包含图片文件，只保留已有的图片 URI 元数据。
+
 
 仓库不包含签名资料。请在 Android Studio 使用：
 

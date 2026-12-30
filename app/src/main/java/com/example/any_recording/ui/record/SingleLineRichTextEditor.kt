@@ -147,7 +147,10 @@ fun SingleLineRichTextEditor(
                         fieldValue = changed
                         if (!changed.selection.collapsed) lastSelection = changed.selection
                         else if (lastSelection.collapsed.not()) lastSelection = lastSelection.coerceIn(0, changed.text.length)
-                        val updated = applyRichTextValueChange(document.asSingleEditableBlock().blocks.single(), fieldValue.text, changed.text)
+                        // Use the incoming TextFieldValue directly. Reading fieldValue here can
+                        // lag one composition behind during fast typing followed by Save.
+                        val currentBlock = document.asSingleEditableBlock().blocks.single()
+                        val updated = applyRichTextValueChange(currentBlock, currentBlock.text, changed.text)
                         updateBlock(updated)
                     },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 264.dp).padding(12.dp),

@@ -1,5 +1,6 @@
 package com.example.any_recording.ui.home
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.pager.HorizontalPager
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.example.any_recording.ui.common.AppIconButton
@@ -68,6 +71,7 @@ import com.example.any_recording.data.RichTextAlignment
 import com.example.any_recording.data.RichTextBlock
 import com.example.any_recording.data.RichTextBlockType
 import com.example.any_recording.data.RichTextImages
+import com.example.any_recording.data.NoteMarkdownCodec
 import com.example.any_recording.data.RichTextJsonCodec
 import com.example.any_recording.ui.theme.recordBackgroundColor
 import com.example.any_recording.ui.home.formatRecordDate
@@ -76,9 +80,11 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<String>, folderName: String?, qrDefaultMaxImports: Int, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
     val visibleFields = remember { mutableStateMapOf<Long, Boolean>() }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    var shareMenuExpanded by remember { mutableStateOf(false) }
     var shareWarning by remember { mutableStateOf(false) }
     var qrContent by remember { mutableStateOf<String?>(null) }
     var selectedImageUri by remember { mutableStateOf<String?>(null) }
@@ -95,7 +101,19 @@ fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<
                 title = { Text("便签详情") },
                 navigationIcon = { AppIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
-                    AppIconButton(onClick = { shareWarning = true }) { Icon(Icons.Default.Share, "分享便签二维码") }
+                    Box {
+                        AppIconButton(onClick = { shareMenuExpanded = true }, contentDescription = "分享便签") { Icon(Icons.Default.Share, "分享便签") }
+                        DropdownMenu(expanded = shareMenuExpanded, onDismissRequest = { shareMenuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("二维码分享") }, onClick = { shareMenuExpanded = false; shareWarning = true })
+                            DropdownMenuItem(text = { Text("Markdown 分享") }, onClick = {
+                                shareMenuExpanded = false
+                                val markdown = NoteMarkdownCodec.encode(record, fields, imageUris, folderName)
+                                val intent = Intent(Intent.ACTION_SEND).apply { type = "text/markdown"; putExtra(Intent.EXTRA_TEXT, markdown); putExtra(Intent.EXTRA_TITLE, record.title.ifBlank { "便签" }) }
+                                runCatching { context.startActivity(Intent.createChooser(intent, "分享 Markdown")) }
+                                    .onFailure { error -> coroutineScope.launch { snackbarHostState.showSnackbar(if (error is ActivityNotFoundException) "没有可用的分享应用" else "无法分享 Markdown") } }
+                            })
+                        }
+                    }
                     AppIconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑便签") }
                     AppIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除便签") }
                 }

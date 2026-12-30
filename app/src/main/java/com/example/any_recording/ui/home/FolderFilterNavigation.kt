@@ -1,7 +1,12 @@
 package com.example.any_recording.ui.home
 
 import com.example.any_recording.data.Folder
+import com.example.any_recording.data.FolderSwipeDirection
 import com.example.any_recording.data.RecordFilter
+
+/** Maps a physical swipe to the configured folder navigation delta. */
+fun folderNavigationDelta(swipeDelta: Int, direction: FolderSwipeDirection): Int =
+    if (direction == FolderSwipeDirection.LEFT_TO_NEXT) -swipeDelta else swipeDelta
 
 /** Returns the next folder filter index, clamped to the available entries. */
 fun nextFolderFilterIndex(currentIndex: Int, delta: Int, filterCount: Int): Int {

@@ -34,6 +34,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.example.any_recording.ui.common.AppIconButton
@@ -64,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.example.any_recording.BuildConfig
 import com.example.any_recording.data.BrowserPreferences
 import com.example.any_recording.data.BrowserSettings
+import com.example.any_recording.data.FolderSwipeDirection
 import com.example.any_recording.data.QrImportLimitPreferences
 import com.example.any_recording.data.VersionCheckState
 
@@ -77,6 +81,8 @@ fun SettingsScreen(
     onBackup: () -> Unit,
     onAbout: () -> Unit,
     onOpenReminderDiagnostics: () -> Unit,
+    folderSwipeDirection: FolderSwipeDirection = FolderSwipeDirection.LEFT_TO_NEXT,
+    onFolderSwipeDirectionChange: (FolderSwipeDirection) -> Unit = {},
     onNavigateToNotes: () -> Unit,
     onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit,
@@ -132,6 +138,7 @@ fun SettingsScreen(
                     SettingsBackupCard(onClick = onBackup)
                     SettingsSectionTitle("提醒与通知")
                     ReminderDiagnosticsCard(onClick = onOpenReminderDiagnostics)
+                    FolderSwipeSettingsCard(folderSwipeDirection, onFolderSwipeDirectionChange)
                     SettingsSectionTitle("浏览器设置")
                     BrowserSettingsCard(browserSettings, onBrowserSettingsChange, onOpenBrowser)
                     SettingsTitleRow("主题背景色", onReset = onResetAppBackgroundColor)
@@ -313,6 +320,27 @@ private fun ReminderDiagnosticsCard(onClick: () -> Unit) {
             leadingContent = { Icon(Icons.Default.Info, "提醒与通知") },
             trailingContent = { Icon(Icons.Default.ChevronRight, "打开提醒与通知") }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderSwipeSettingsCard(direction: FolderSwipeDirection, onChange: (FolderSwipeDirection) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = if (direction == FolderSwipeDirection.LEFT_TO_PREVIOUS) "左滑上一个" else "左滑下一个"
+    Card(Modifier.fillMaxWidth().testTag("folder_swipe_settings_card"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("手势滑动设置", style = MaterialTheme.typography.bodyLarge)
+            Text("设置便签和收藏页面左右滑动时的文件夹切换方向", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.ExposedDropdownMenuBox(expanded, { expanded = !expanded }) {
+                OutlinedTextField(label, {}, Modifier.menuAnchor().fillMaxWidth(), readOnly = true, label = { Text("左滑行为") }, trailingIcon = { androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
+                androidx.compose.material3.DropdownMenu(expanded, { expanded = false }) {
+                    FolderSwipeDirection.entries.forEach { option ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(if (option == FolderSwipeDirection.LEFT_TO_PREVIOUS) "左滑上一个" else "左滑下一个") }, onClick = { onChange(option); expanded = false })
+                    }
+                }
+            }
+        }
     }
 }
 

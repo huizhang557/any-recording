@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.any_recording.ui.designsystem.AppDimensions
 
 /** Project-standard icon-only action with a 48 dp minimum touch target and 24 dp icon slot. */
 @Composable
@@ -27,13 +28,13 @@ fun AppIconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .sizeIn(minWidth = AppDimensions.iconButtonTouchTarget, minHeight = AppDimensions.iconButtonTouchTarget)
             .semantics {
                 role = Role.Button
                 contentDescription?.let { this.contentDescription = it }
             },
     ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.size(AppDimensions.iconSlot), contentAlignment = Alignment.Center) { content() }
     }
 }
 
@@ -48,7 +49,7 @@ fun AppCompactIconButton(
 ) {
     Box(
         modifier = modifier
-            .sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+            .sizeIn(minWidth = AppDimensions.compactIconButtonTouchTarget, minHeight = AppDimensions.compactIconButtonTouchTarget)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 role = Role.Button

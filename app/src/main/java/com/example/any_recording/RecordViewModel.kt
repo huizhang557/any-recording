@@ -1,8 +1,10 @@
 package com.example.any_recording
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.any_recording.data.ImagePersistenceManager
 import com.example.any_recording.data.BackupImportMode
 import com.example.any_recording.data.BillCategory
 import com.example.any_recording.data.BillRecord
@@ -34,6 +36,7 @@ sealed interface RecordOperationState {
 class RecordViewModel(app: Application) : AndroidViewModel(app) {
     private val database = RecordDatabase.get(app)
     private val repository = RecordRepository(database)
+    private val imageStorage = ImagePersistenceManager(app)
     private val billRepository = BillRepository(database)
     private val unlocks = com.example.any_recording.data.SessionUnlocks()
     private val filter = MutableStateFlow(RecordFilter())
@@ -57,6 +60,19 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun record(id: Long) = repository.record(id)
     fun fields(id: Long) = repository.fields(id)
     fun recordImages(id: Long) = repository.recordImages(id).map { images -> images.map { it.imageUri } }
+    fun persistPickedImages(uris: List<Uri>, onSuccess: (List<String>) -> Unit) {
+        viewModelScope.launch {
+            val stored = mutableListOf<String>()
+            try {
+                uris.take(9).forEach { stored += imageStorage.copyFrom(it) }
+                onSuccess(stored)
+            } catch (exception: Exception) {
+                stored.forEach(imageStorage::delete)
+                reportError(exception.message ?: "图片复制失败，请重试")
+            }
+        }
+    }
+
     fun updateFilter(transform: (RecordFilter) -> RecordFilter) { filter.value = transform(filter.value) }
 
     fun save(record: Record, fields: List<RecordField>? = null, imageUris: List<String>? = null, onSuccess: ((Record) -> Unit)? = null) = runOperation {
@@ -72,6 +88,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(record: Record) = runOperation {
         ReminderScheduler.cancel(getApplication(), record.id)
         repository.delete(record)
+        imageStorage.cleanupUnreferencedImages(repository.snapshot().records.flatMap { it.imageUris }.toSet())
     }
 
     fun delete(records: List<Record>) = runOperation {
@@ -79,9 +96,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
             ReminderScheduler.cancel(getApplication(), record.id)
             repository.delete(record)
         }
-    }
-
-    fun toggleTodo(record: Record) = save(
+        imageStorage.cleanupUnreferencedImages(repository.snapshot().records.flatMap { it.imageUris }.toSet())
+    }    fun toggleTodo(record: Record) = save(
         record.copy(
             todoCompleted = !record.todoCompleted,
             reminderCompleted = if (!record.todoCompleted) true else record.reminderCompleted
@@ -110,7 +126,10 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun reorderFolders(folders: List<Folder>) = runOperation { repository.reorderFolders(folders) }
     fun deleteFolder(folder: Folder) = runOperation { repository.deleteFolder(folder.id) }
-    fun saveBill(bill: BillRecord) = runOperation { billRepository.saveBill(bill) }
+    fun saveBill(bill: BillRecord, onSuccess: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) = runOperation(
+        block = { billRepository.saveBill(bill); onSuccess?.invoke() },
+        onError = onError
+    )
     fun deleteBill(bill: BillRecord) = runOperation { billRepository.deleteBill(bill) }
     fun addBillCategory(type: String, name: String) = runOperation { billRepository.addCategory(type, name, billCategories.value.count { it.type == type }) }
     fun renameBillCategory(category: BillCategory, name: String) = runOperation { billRepository.renameCategory(category, name) }
@@ -174,7 +193,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun clearOperationError() { _operationState.value = RecordOperationState.Idle }
     fun reportError(message: String) { _operationState.value = RecordOperationState.Error(message) }
 
-    private fun runOperation(block: suspend () -> Unit) {
+    private fun runOperation(onError: ((String) -> Unit)? = null, block: suspend () -> Unit) {
         if (_operationState.value == RecordOperationState.InProgress) return
         viewModelScope.launch {
             _operationState.value = RecordOperationState.InProgress
@@ -182,7 +201,9 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
                 block()
                 _operationState.value = RecordOperationState.Idle
             } catch (exception: Exception) {
-                _operationState.value = RecordOperationState.Error(exception.message ?: "操作失败，请重试")
+                val message = exception.message ?: "操作失败，请重试"
+                _operationState.value = RecordOperationState.Error(message)
+                onError?.invoke(message)
             }
         }
     }

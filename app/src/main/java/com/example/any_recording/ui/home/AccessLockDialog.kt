@@ -9,12 +9,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable
 fun AccessLockDialog(title: String, onDismiss: () -> Unit, onUnlock: (String) -> Boolean) {
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -22,7 +32,8 @@ fun AccessLockDialog(title: String, onDismiss: () -> Unit, onUnlock: (String) ->
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; error = false },
-                label = { Text("访问锁密码") },
+                modifier = androidx.compose.ui.Modifier.focusRequester(focusRequester),
+
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 isError = error,

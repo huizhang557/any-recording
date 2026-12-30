@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -52,6 +53,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -95,11 +99,13 @@ fun EditScreen(
     var document by remember(initial.id) {
         mutableStateOf(editableTextDocument(initial))
     }
+    val latestDocument = remember(initial.id) { mutableStateOf(editableTextDocument(initial)) }
     var recordEdited by remember(initial.id) { mutableStateOf(false) }
     val fields = remember(initial.id) { mutableStateListOf<EditableField>() }
     val imageUris = remember(initial.id) { mutableStateListOf<String>() }
     var imagesEdited by remember(initial.id) { mutableStateOf(false) }
     var fieldsEdited by remember(initial.id) { mutableStateOf(false) }
+    var newlyAddedFieldIndex by remember(initial.id) { mutableStateOf<Int?>(null) }
     var foldersExpanded by remember { mutableStateOf(false) }
     var newFolderDialog by remember { mutableStateOf(false) }
     var lockEnabled by remember(initial.id) { mutableStateOf(initial.locked) }
@@ -107,6 +113,14 @@ fun EditScreen(
     var lockConfirmation by remember(initial.id) { mutableStateOf("") }
     var lockValidationError by remember(initial.id) { mutableStateOf(false) }
     val context = LocalContext.current
+    val titleFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(initial.id) {
+        if (com.example.any_recording.ui.common.FocusPolicy.shouldFocusNewEditor(initial.id)) {
+            titleFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
     val hasNoteContent = record.title.isNotBlank() || document.plainText().isNotBlank()
     val lockPasswordValid = !lockEnabled ||
         (initial.locked && lockPassword.isBlank()) ||
@@ -137,6 +151,7 @@ fun EditScreen(
         if (!recordEdited) {
             record = initial
             document = editableTextDocument(initial)
+            latestDocument.value = document
         }
     }
     LaunchedEffect(initialFields) {
@@ -158,7 +173,7 @@ fun EditScreen(
         lockValidationError = false
         // The v1.5 editor persists exactly one editable text block. Image blocks from newer
         // records are represented only by record_images after opening this screen.
-        val safeDocument = document.asSingleEditableBlock().normalized()
+        val safeDocument = latestDocument.value.asSingleEditableBlock().normalized()
         val lockedRecord = when {
             !lockEnabled -> record.copy(locked = false, passwordSalt = null, passwordVerifier = null)
             lockPassword.isBlank() -> record
@@ -230,13 +245,17 @@ fun EditScreen(
                 OutlinedTextField(
                     value = record.title,
                     onValueChange = { updateRecord(record.copy(title = it)) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(titleFocusRequester),
                     label = { Text("标题") },
                     singleLine = true,
                 )
                 SingleLineRichTextEditor(
                     document = document,
-                    onChange = { document = it.asSingleEditableBlock() },
+                    onChange = {
+                        val latest = it.asSingleEditableBlock()
+                        document = latest
+                        latestDocument.value = latest
+                    },
                     onPickImage = onPickImage,
                     hasImage = imageUris.isNotEmpty(),
                     canAddImage = imageUris.size < MAX_RECORD_IMAGES,
@@ -251,8 +270,16 @@ fun EditScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         imageUris.forEach { imageUri ->
-                            Box(Modifier.size(180.dp)) {
-                                SafeImagePreview(imageUri, Modifier.fillMaxWidth().height(180.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(180.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                            ) {
+                                SafeImagePreview(
+                                    imageUri,
+                                    Modifier.fillMaxSize(),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                )
                                 AppIconButton(
                                     onClick = {
                                         imageUris.remove(imageUri)
@@ -261,10 +288,11 @@ fun EditScreen(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(4.dp)
-                                        .size(40.dp)
+                                        .size(48.dp)
                                         .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                                    contentDescription = "删除这张图片",
                                 ) {
-                                    Icon(Icons.Default.Delete, "删除这张图片", tint = Color.White, modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Default.Delete, "删除这张图片", tint = Color.White, modifier = Modifier.size(24.dp))
                                 }
                             }
                         }
@@ -320,9 +348,11 @@ fun EditScreen(
             )
             CustomFieldsSection(
                 fields = fields,
+                autoFocusIndex = newlyAddedFieldIndex,
                 onAddField = {
                     fieldsEdited = true
                     fields.add(EditableField("", "", false))
+                    newlyAddedFieldIndex = fields.lastIndex
                 },
                 onUpdateField = { index, field ->
                     fieldsEdited = true
@@ -497,24 +527,31 @@ private fun AccessLockSection(
 @Composable
 private fun CustomFieldsSection(
     fields: List<EditableField>,
+    autoFocusIndex: Int?,
     onAddField: () -> Unit,
     onUpdateField: (Int, EditableField) -> Unit,
     onRemoveField: (Int) -> Unit,
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
     EditorSectionCard(
         title = "自定义字段",
         titleAction = {
-            AppIconButton(onClick = onAddField) {
-                Icon(Icons.Default.Add, "添加自定义字段")
-            }
+            AppIconButton(onClick = onAddField) { Icon(Icons.Default.Add, "添加自定义字段") }
         },
     ) {
         fields.forEachIndexed { index, field ->
             if (index > 0) HorizontalDivider()
+            val fieldFocusRequester = remember(index) { FocusRequester() }
+            LaunchedEffect(autoFocusIndex, index) {
+                if (autoFocusIndex == index) {
+                    fieldFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+            }
             OutlinedTextField(
                 value = field.key,
                 onValueChange = { onUpdateField(index, field.copy(key = it)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocusRequester),
                 label = { Text("字段名称") },
                 singleLine = true,
             )
@@ -526,19 +563,10 @@ private fun CustomFieldsSection(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIconButton(onClick = { onUpdateField(index, field.copy(sensitive = !field.sensitive)) }) {
-                    Icon(
-                        if (field.sensitive) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        "切换敏感字段",
-                    )
+                    Icon(if (field.sensitive) Icons.Default.VisibilityOff else Icons.Default.Visibility, "切换敏感字段")
                 }
-                Text(
-                    if (field.sensitive) "敏感字段：详情页默认隐藏" else "普通字段",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                AppIconButton(onClick = { onRemoveField(index) }) {
-                    Icon(Icons.Default.Delete, "删除此字段")
-                }
+                Text(if (field.sensitive) "敏感字段：详情页默认隐藏" else "普通字段", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                AppIconButton(onClick = { onRemoveField(index) }) { Icon(Icons.Default.Delete, "删除此字段") }
             }
         }
     }

@@ -14,12 +14,18 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,6 +39,7 @@ import com.example.any_recording.data.BackupSnapshot
 import com.example.any_recording.data.BrowserPreferences
 import com.example.any_recording.data.EncryptedBackupCodec
 import com.example.any_recording.data.Folder
+import com.example.any_recording.data.FolderSwipeDirection
 import com.example.any_recording.data.Record
 import com.example.any_recording.data.RecordAppearancePreferences
 import com.example.any_recording.data.QrImportLimitPreferences
@@ -197,11 +204,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         pendingBackupPassword = null
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            uris.forEach { uri ->
-                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        viewModel.persistPickedImages(uris) { storedUris ->
+            if (storedUris.isNotEmpty()) {
+                navController.currentBackStackEntry?.savedStateHandle?.set<ArrayList<String>>(IMAGE_URIS_KEY, ArrayList(storedUris))
             }
-            navController.currentBackStackEntry?.savedStateHandle?.set<ArrayList<String>>(IMAGE_URIS_KEY, ArrayList(uris.map { it.toString() }))
         }
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -273,10 +280,16 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     }
 
     pendingEncryptedImportBytes?.let { encryptedBytes ->
+        val passwordFocusRequester = remember { FocusRequester() }
+        val keyboardController = LocalSoftwareKeyboardController.current
+        LaunchedEffect(Unit) {
+            passwordFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
         AlertDialog(
             onDismissRequest = { pendingEncryptedImportBytes = null },
             title = { Text("输入备份密码") },
-            text = { androidx.compose.material3.OutlinedTextField(encryptedImportPassword, { encryptedImportPassword = it }, label = { Text("备份密码") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), singleLine = true) },
+            text = { androidx.compose.material3.OutlinedTextField(value = TextFieldValue(encryptedImportPassword, TextRange(encryptedImportPassword.length)), onValueChange = { encryptedImportPassword = it.text }, modifier = androidx.compose.ui.Modifier.focusRequester(passwordFocusRequester), label = { Text("备份密码") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), singleLine = true) },
             confirmButton = {
                 TextButton(
                     enabled = encryptedImportPassword.length >= 8,
@@ -350,10 +363,25 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             )
         }
         composable("billing") {
-            BillingScreen(bills, billCategories, browserSettings.enabled, viewModel::saveBill, viewModel::deleteBill, viewModel::addBillCategory, viewModel::renameBillCategory, viewModel::deleteBillCategory, viewModel::reorderBillCategories,
-                { navController.navigateToTopLevel("home") }, { navController.navigateToTopLevel("favorites") }, { navController.navigateToTopLevel("todo") }, { navController.navigateToTopLevel("settings") }, { navController.navigateToTopLevel("browser") },
-                { bill, categoryName -> runCatching { com.example.any_recording.data.AppBillQrCodec.encode(com.example.any_recording.data.AppBillQrCodec.fromBill(bill, categoryName, qrDefaultMaxImports)) }.onSuccess { billQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成账单二维码") } },
-                { bundle -> runCatching { val adjusted = bundle.copy(maxImports = qrDefaultMaxImports); com.example.any_recording.data.BillBundleQrCodec.encode(adjusted) to adjusted }.onSuccess { billBundleQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成集合账单二维码") } })
+            BillingScreen(
+                bills = bills,
+                categories = billCategories,
+                browserEnabled = browserSettings.enabled,
+                onSave = { bill, onSuccess, onError -> viewModel.saveBill(bill, onSuccess, onError) },
+                onDelete = viewModel::deleteBill,
+                onAddCategory = viewModel::addBillCategory,
+                onRenameCategory = viewModel::renameBillCategory,
+                onDeleteCategory = viewModel::deleteBillCategory,
+                onReorder = viewModel::reorderBillCategories,
+                onNotes = { navController.navigateToTopLevel("home") },
+                onFavorites = { navController.navigateToTopLevel("favorites") },
+                onTodo = { navController.navigateToTopLevel("todo") },
+                onBilling = { navController.navigateToTopLevel("billing") },
+                onSettings = { navController.navigateToTopLevel("settings") },
+                onBrowser = { navController.navigateToTopLevel("browser") },
+                onShareQr = { bill, categoryName -> runCatching { com.example.any_recording.data.AppBillQrCodec.encode(com.example.any_recording.data.AppBillQrCodec.fromBill(bill, categoryName, qrDefaultMaxImports)) }.onSuccess { billQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成账单二维码") } },
+                onShareBundleQr = { bundle -> runCatching { val adjusted = bundle.copy(maxImports = qrDefaultMaxImports); com.example.any_recording.data.BillBundleQrCodec.encode(adjusted) to adjusted }.onSuccess { billBundleQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成集合账单二维码") } }
+            )
         }
         composable("browser") {
             BrowserScreen(browserSettings.url) { navController.navigateToTopLevel("home") }
@@ -369,6 +397,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onBackup = { navController.navigate("backup") },
                 onAbout = { navController.navigate("about") },
                 onOpenReminderDiagnostics = { navController.navigate("reminder-diagnostics") },
+                folderSwipeDirection = appearanceSettings.folderSwipeDirection,
+                onFolderSwipeDirectionChange = appearancePreferences::updateFolderSwipeDirection,
                 onNavigateToNotes = { navController.navigateToTopLevel("home") },
                 onNavigateToFavorites = { navController.navigateToTopLevel("favorites") },
                 onNavigateToTodo = { navController.navigateToTopLevel("todo") },
@@ -607,7 +637,8 @@ private fun HomeRoute(
         isFavoritesScreen = isFavorites,
         favoriteBackgroundColor = appearanceSettings.favoriteColor,
         pinnedBackgroundColor = appearanceSettings.pinnedColor,
-        regularBackgroundColor = appearanceSettings.regularColor
+        regularBackgroundColor = appearanceSettings.regularColor,
+        folderSwipeDirection = appearanceSettings.folderSwipeDirection
     )
 }
 

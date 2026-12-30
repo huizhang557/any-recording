@@ -212,6 +212,7 @@ class RecordRepository(private val database: RecordDatabase) {
         recordDao.update(current.copy(pinned = pinned, updatedAt = System.currentTimeMillis()))
     }
     suspend fun delete(record: Record) = recordDao.deleteWithRelations(record.id)
+    suspend fun recordSnapshot(id: Long): Record? = recordDao.get(id)
     suspend fun recordsWithReminders(): List<Record> = recordDao.getAll().filter { it.reminderEnabled && !it.reminderCompleted && !it.todoCompleted }
     suspend fun addFolder(name: String, order: Int, password: String? = null): Long {
         val activePassword = password?.takeIf { it.isNotBlank() }

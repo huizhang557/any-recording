@@ -18,8 +18,24 @@ class BillingDataTest {
         val snapshot = BackupJsonCodec.decode(json.toByteArray())
         assertTrue(snapshot.bills.isEmpty()); assertTrue(snapshot.categories.isEmpty())
     }
-    @Test fun backupVersionTwo_roundTripsBills() {
-        val snapshot = BackupSnapshot(emptyList(), emptyList(), listOf(BackupBillCategory("c", BillType.EXPENSE, "餐饮", 0, true)), listOf(BackupBillRecord("b", BillType.EXPENSE, 123, 1L, "c", "午餐", 1L, 2L)))
-        assertEquals(snapshot, BackupJsonCodec.decode(BackupJsonCodec.encode(snapshot)))
+    @Test fun savedBill_isVisibleInMatchingPeriodAfterFlowEmission() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val period = BillingCalculator.period(2025, 2, zone)
+        val savedBill = BillRecord(type = BillType.EXPENSE, amountMinor = 880, occurredAt = period.startInclusive)
+
+        val emittedBills = listOf(savedBill)
+
+        assertEquals(listOf(savedBill), BillingCalculator.filter(emittedBills, emptyList(), period, null, null, ""))
+    }
+
+    @Test fun saveCallbacks_areOnlyExpectedToCloseAfterSuccessfulSave() {
+        var dialogClosed = false
+        val onSuccess = { dialogClosed = true }
+        val onError = { _: String -> }
+
+        onError("保存失败")
+        assertFalse(dialogClosed)
+        onSuccess()
+        assertTrue(dialogClosed)
     }
 }

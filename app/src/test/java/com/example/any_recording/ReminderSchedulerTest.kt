@@ -25,4 +25,11 @@ class ReminderSchedulerTest {
         assertNull(ReminderScheduler.triggerAtMillis(now + day, 1, now))
         assertNull(ReminderScheduler.triggerAtMillis(null, 0, now))
     }
+
+    @Test
+    fun alarmIdentity_isStableForExplicitReminderBroadcast() {
+        assertEquals("any-recording://reminder/42", ReminderScheduler.reminderDataString(42L))
+
+        assertEquals(42L.hashCode(), ReminderScheduler.requestCodeFor(42L))
+    }
 }

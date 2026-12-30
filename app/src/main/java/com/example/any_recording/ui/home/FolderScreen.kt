@@ -46,8 +46,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.Folder
 import kotlin.math.abs
@@ -250,13 +254,31 @@ private fun FolderNameDialog(
     var lockEnabled by remember(folder.id) { mutableStateOf(folder.locked) }
     var password by remember(folder.id) { mutableStateOf("") }
     var confirmation by remember(folder.id) { mutableStateOf("") }
+    val nameFocusRequester = remember(folder.id) { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var nameValue by remember(folder.id) { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
     val passwordValid = !lockEnabled || (folder.locked && password.isBlank()) || (password.length >= 4 && password == confirmation)
+    LaunchedEffect(name) {
+        if (nameValue.text != name) nameValue = TextFieldValue(name, TextRange(name.length))
+    }
+    LaunchedEffect(folder.id) {
+        if (folder.id == 0L) {
+            nameFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (folder.id == 0L) "新建文件夹" else "编辑文件夹") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, onNameChange, Modifier.fillMaxWidth(), label = { Text("文件夹名称") }, singleLine = true)
+                OutlinedTextField(
+                    value = nameValue,
+                    onValueChange = { nameValue = it; onNameChange(it.text) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(nameFocusRequester),
+                    label = { Text("文件夹名称") },
+                    singleLine = true,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(lockEnabled, { lockEnabled = it })
                     Text("访问锁")

@@ -91,8 +91,10 @@ object RichTextValidator {
     private val colorPattern = Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")
     fun isSafeColor(value: String): Boolean = colorPattern.matches(value)
     fun isSafeLink(value: String): Boolean { val trimmed = value.trim(); return (trimmed.startsWith("https://", true) || trimmed.startsWith("http://", true)) && trimmed.none(Char::isWhitespace) }
-    /** Picker URIs are local persisted content URIs; file is retained for legacy local records. */
-    fun isSafeImageUri(value: String): Boolean = value.trim().let { it.startsWith("content://", true) || it.startsWith("file://", true) }
+    /** Picker URIs remain supported for legacy records; app-image is the private persisted format. */
+    fun isSafeImageUri(value: String): Boolean = value.trim().let {
+        it.startsWith("content://", true) || it.startsWith("file://", true) || ImagePersistenceManager.isOwnedUri(it)
+    }
 }
 
 /** Shared image-block operations keep record_images as the image index while the document owns flow order. */

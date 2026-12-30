@@ -6,14 +6,27 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** Locally persisted visual overrides for record cards and the application theme. */
+enum class FolderSwipeDirection {
+    LEFT_TO_PREVIOUS,
+    LEFT_TO_NEXT;
+
+    companion object {
+        const val DEFAULT_STORAGE_VALUE = "LEFT_TO_NEXT"
+
+        fun fromStorage(value: String?): FolderSwipeDirection =
+            entries.firstOrNull { it.name == value } ?: LEFT_TO_NEXT
+    }
+}
+
+/** Locally persisted visual overrides and navigation preferences for the record UI. */
 data class RecordAppearanceSettings(
     val favoriteColor: String = "#FFFFF0BF",
     val pinnedColor: String = "#FFD7E8FF",
     val regularColor: String = "#FFF5F5F5",
     val appBackgroundColor: String = "#FFFFFBFE",
     val eyeComfortEnabled: Boolean = false,
-    val eyeComfortStrength: Float = 0.35f
+    val eyeComfortStrength: Float = 0.35f,
+    val folderSwipeDirection: FolderSwipeDirection = FolderSwipeDirection.LEFT_TO_NEXT
 )
 
 class RecordAppearancePreferences(context: Context) {
@@ -25,7 +38,8 @@ class RecordAppearancePreferences(context: Context) {
         regularColor = preferences.getString(KEY_REGULAR, RecordAppearanceSettings().regularColor).orEmpty(),
         appBackgroundColor = preferences.getString(KEY_APP_BACKGROUND, RecordAppearanceSettings().appBackgroundColor).orEmpty(),
         eyeComfortEnabled = preferences.getBoolean(KEY_EYE_COMFORT_ENABLED, RecordAppearanceSettings().eyeComfortEnabled),
-        eyeComfortStrength = preferences.getFloat(KEY_EYE_COMFORT_STRENGTH, RecordAppearanceSettings().eyeComfortStrength).coerceIn(0f, 1f)
+        eyeComfortStrength = preferences.getFloat(KEY_EYE_COMFORT_STRENGTH, RecordAppearanceSettings().eyeComfortStrength).coerceIn(0f, 1f),
+        folderSwipeDirection = FolderSwipeDirection.fromStorage(preferences.getString(KEY_FOLDER_SWIPE_DIRECTION, FolderSwipeDirection.DEFAULT_STORAGE_VALUE))
     )
 
     fun updateFavoriteColor(color: String) {
@@ -69,10 +83,14 @@ class RecordAppearancePreferences(context: Context) {
         preferences.edit().putFloat(KEY_EYE_COMFORT_STRENGTH, strength.coerceIn(0f, 1f)).apply()
     }
 
+    fun updateFolderSwipeDirection(direction: FolderSwipeDirection) {
+        preferences.edit().putString(KEY_FOLDER_SWIPE_DIRECTION, direction.name).apply()
+    }
+
     fun changes(): Flow<RecordAppearanceSettings> = callbackFlow {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == KEY_FAVORITE || key == KEY_PINNED || key == KEY_REGULAR || key == KEY_APP_BACKGROUND ||
-                key == KEY_EYE_COMFORT_ENABLED || key == KEY_EYE_COMFORT_STRENGTH
+                key == KEY_EYE_COMFORT_ENABLED || key == KEY_EYE_COMFORT_STRENGTH || key == KEY_FOLDER_SWIPE_DIRECTION
             ) trySend(current())
         }
         trySend(current())
@@ -87,5 +105,6 @@ class RecordAppearancePreferences(context: Context) {
         const val KEY_APP_BACKGROUND = "app_background_color"
         const val KEY_EYE_COMFORT_ENABLED = "eye_comfort_enabled"
         const val KEY_EYE_COMFORT_STRENGTH = "eye_comfort_strength"
+        const val KEY_FOLDER_SWIPE_DIRECTION = "folder_swipe_direction"
     }
 }
