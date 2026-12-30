@@ -148,6 +148,16 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 如果设备上安装了不同签名的 Release APK，需要先备份本地数据并卸载旧包；Android 不允许用 Debug 签名覆盖同包名的 Release 签名应用。
 
+## 网站版本信息自动化
+
+网站部署由 `.github/workflows/deploy-pages.yml` 管理。推送网站相关改动、发布 GitHub Release（`published`）、或手动运行该 workflow 时，GitHub Actions 会先复制 `web/` 到临时站点目录，再读取仓库最新 Release 并生成 `version.json`，最后将该目录部署到 GitHub Pages。`version.json` 只存在于本次构建产物，不会被写回源码仓库，也不会因为部署流程自动提交或推送。
+
+Release API 请求会自动重试；即使重试全部失败、接口返回 404/403/5xx、没有可用 Release、JSON 无法解析或元数据脚本失败，workflow 也会明确输出 warning/notice，改用集中维护的安全 fallback `version.json` 后继续上传 Pages。fallback 当前为 v1.6.0、38.9 MB、2026 年 12 月 30 日，并且不伪造 Release 正文。API 成功但 Release 没有 APK asset 时，网站显示 APK 大小为“未知”，不会混入 fallback 大小。
+
+网站运行时按 `./version.json` → GitHub Releases API → 页面内 `RELEASE_FALLBACK` 的顺序读取版本信息；API 或元数据读取失败时不会清空已经显示的安全信息，下载链接、Release 链接和更新说明区域仍保持可用。仓库设置中请将 GitHub Pages 的 **Source** 配置为 **GitHub Actions**，不需要配置发布路径或选择 `web/` 子目录。
+
+推荐发布顺序：先构建并确认 APK，再创建 GitHub Release、上传 APK asset，最后发布 Release。这样 Pages 生成的真实 metadata 会包含 APK 下载链接和大小；若先发布后上传 APK，需要重新运行 Pages workflow 或再次发布相关网站改动。
+
 ## 图片存储（第二阶段）
 
 从系统图片选择器添加到便签的图片会先复制到应用私有目录 `filesDir/record_images`，数据库仅保存不含真实路径的 `app-image://private/<UUID>.<扩展名>` 标识。因此删除或撤销原始 `content://`/`file://` 图片权限后，便签仍可查看。图片文件会随应用卸载而删除；当前二维码和备份协议保持原状，仍不包含图片文件，只保留已有的图片 URI 元数据。

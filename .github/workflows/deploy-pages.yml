@@ -1,0 +1,81 @@
+name: Deploy website to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "scripts/generate-site-metadata.mjs"
+      - ".github/workflows/deploy-pages.yml"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+env:
+  RELEASE_API_URL: https://api.github.com/repos/${{ github.repository }}/releases/latest
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare website and fetch latest Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf site
+          mkdir -p site
+          cp -R web/. site/
+
+          metadata_ready=false
+          if curl --fail-with-body --silent --show-error --location \
+            --retry 3 --retry-all-errors --connect-timeout 10 --max-time 30 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${RELEASE_API_URL}" > release.json; then
+            if node scripts/generate-site-metadata.mjs release.json site/version.json; then
+              metadata_ready=true
+            else
+              echo '::warning::Release metadata generation failed; using fallback version.json.'
+            fi
+          else
+            echo '::warning::GitHub Releases API request failed (including 404/403/5xx or invalid response); using fallback version.json.'
+          fi
+
+          if [ "${metadata_ready}" != true ]; then
+            echo '::notice::Publishing the site with the centralized fallback release metadata.'
+            node scripts/generate-site-metadata.mjs --fallback site/version.json
+          fi
+
+          test -s site/version.json
+          rm -f release.json
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
