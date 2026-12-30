@@ -59,10 +59,10 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun recordImages(id: Long) = repository.recordImages(id).map { images -> images.map { it.imageUri } }
     fun updateFilter(transform: (RecordFilter) -> RecordFilter) { filter.value = transform(filter.value) }
 
-    fun save(record: Record, fields: List<RecordField>? = null, imageUris: List<String>? = null, onSuccess: (() -> Unit)? = null) = runOperation {
+    fun save(record: Record, fields: List<RecordField>? = null, imageUris: List<String>? = null, onSuccess: ((Record) -> Unit)? = null) = runOperation {
         val savedRecord = repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields, imageUris)
         ReminderScheduler.sync(getApplication(), savedRecord)
-        onSuccess?.invoke()
+        onSuccess?.invoke(savedRecord)
     }
 
     fun togglePinned(record: Record) = runOperation {

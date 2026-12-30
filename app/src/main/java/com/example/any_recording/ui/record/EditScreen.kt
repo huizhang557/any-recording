@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Save
@@ -89,6 +88,7 @@ fun EditScreen(
     onPickImage: () -> Unit,
     onAddFolder: (String, String?, (Long) -> Unit) -> Unit,
     onSave: (Record, List<RecordField>, List<String>) -> Unit,
+    saving: Boolean = false,
     onBack: () -> Unit,
 ) {
     var record by remember(initial.id) { mutableStateOf(initial) }
@@ -211,7 +211,7 @@ fun EditScreen(
                 actions = {
                     AppIconButton(
                         onClick = ::saveRecord,
-                        enabled = hasNoteContent && fields.all { it.key.isNotBlank() },
+                        enabled = !saving && hasNoteContent && fields.all { it.key.isNotBlank() },
                     ) {
                         Icon(Icons.Default.Save, "保存便签")
                     }
@@ -364,11 +364,11 @@ private fun OrganizationSection(
     onAddFolder: () -> Unit,
 ) {
     EditorSectionCard("整理与提醒") {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ExposedDropdownMenuBox(
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
-                modifier = Modifier.weight(1f).height(56.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 OutlinedTextField(
                     value = folders.firstOrNull { it.id == record.folderId }?.name ?: "未分类",
@@ -391,7 +391,7 @@ private fun OrganizationSection(
                     )
                     folders.forEach { folder ->
                         DropdownMenuItem(
-                            text = { Text(folder.name) },
+                            text = { Text(folder.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             onClick = {
                                 onRecordChange(record.copy(folderId = folder.id))
                                 onExpandedChange(false)
@@ -400,8 +400,8 @@ private fun OrganizationSection(
                     }
                 }
             }
-            androidx.compose.material3.FilledTonalIconButton(onClick = onAddFolder, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.CreateNewFolder, "快速新建文件夹")
+            androidx.compose.material3.FilledTonalIconButton(onClick = onAddFolder, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Add, contentDescription = "新建文件夹", modifier = Modifier.size(24.dp))
             }
         }
         CheckRow("加入待办", record.isTodo) { onRecordChange(record.copy(isTodo = it)) }

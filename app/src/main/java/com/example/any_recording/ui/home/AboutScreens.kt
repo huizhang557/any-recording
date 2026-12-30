@@ -3,6 +3,7 @@ package com.example.any_recording.ui.home
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,7 +45,7 @@ import com.example.any_recording.BuildConfig
 private const val ProjectGitHubUrl = "https://github.com/huizhang557/any-recording"
 
 @Composable
-fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, onPrivacy: () -> Unit, onChangelog: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, onPrivacy: () -> Unit, onChangelog: () -> Unit, updateRelease: com.example.any_recording.data.VersionRelease? = null) {
     val context = LocalContext.current
     InformationScreenScaffold(title = "关于", onBack = onBack) { modifier ->
         Column(modifier = modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -62,6 +63,26 @@ fun AboutScreen(onBack: () -> Unit, onLicenses: () -> Unit, onPrivacy: () -> Uni
                 InformationRow("隐私说明", "了解本机存储、提醒和备份处理方式", { Icon(Icons.Default.PrivacyTip, "隐私说明") }, { Icon(Icons.Default.ChevronRight, null) }, onPrivacy)
                 HorizontalDivider()
                 InformationRow("更新日志", "查看已发布版本与当前开发说明", { Icon(Icons.Default.Info, "更新日志") }, { Icon(Icons.Default.ChevronRight, null) }, onChangelog)
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateDetailsScreen(release: com.example.any_recording.data.VersionRelease, currentVersion: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    InformationScreenScaffold(title = "更新详情", onBack = onBack) { modifier ->
+        Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            InformationText("最新版本：${release.latestVersion}")
+            InformationText("当前版本：$currentVersion")
+            release.publishedAt?.let { InformationText("发布时间：${it.take(10)}") }
+            InformationText(release.title.ifBlank { "版本更新" })
+            InformationText(release.body.ifBlank { "此 Release 未填写更新内容。" })
+            if (com.example.any_recording.data.isSafeGitHubReleaseUrl(release.htmlUrl)) {
+                androidx.compose.material3.Button(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) }
+                        .onFailure { Toast.makeText(context, "无法打开发布页面", Toast.LENGTH_SHORT).show() }
+                }) { Text("打开发布页面") }
             }
         }
     }

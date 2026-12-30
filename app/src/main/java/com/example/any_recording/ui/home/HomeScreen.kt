@@ -5,13 +5,12 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.consumePositionChange
 import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -195,7 +194,9 @@ fun HomeScreen(
                         selected.addAll(records.filter(isRecordAccessible).map { it.id })
                     }) { Icon(Icons.Default.Check, "全选") }
                     AppIconButton(onClick = { confirmBatchDelete = true }, enabled = selected.isNotEmpty()) { Icon(Icons.Default.Delete, "删除所选便签") }
-                    AppIconButton(onClick = { selectionMode = false; selected.clear() }) { Text("取消") }
+                    AppIconButton(onClick = { selectionMode = false; selected.clear() }) {
+                        Icon(Icons.Default.Close, "取消批量删除")
+                    }
                 } else {
                     AppIconButton(onClick = { onGridModeChange(!gridMode) }) { Icon(if (gridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView, if (gridMode) "切换为列表" else "切换为网格") }
                     AppIconButton(onClick = { searchVisible = !searchVisible }) { Icon(Icons.Default.Search, if (searchVisible) "关闭便签搜索" else "搜索便签") }
@@ -234,22 +235,29 @@ fun HomeScreen(
                     }
                 }
             }
-            if (records.isEmpty()) EmptyNotesState(Modifier.weight(1f), onAdd, isFavoritesScreen)
-            else if (gridMode) LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(2),
-                modifier = Modifier.weight(1f),
-                verticalItemSpacing = 8.dp,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .folderSwipeGesture(changeFolderBySwipe)
             ) {
-                items(records, key = { it.id }) { record ->
-                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) }, changeFolderBySwipe)
-                }
-            } else LazyColumn(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(records, key = { it.id }) { record ->
-                    RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) }, changeFolderBySwipe)
+                if (records.isEmpty()) EmptyNotesState(Modifier.fillMaxSize(), onAdd, isFavoritesScreen)
+                else if (gridMode) LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    verticalItemSpacing = 8.dp,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(records, key = { it.id }) { record ->
+                        RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), true, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
+                    }
+                } else LazyColumn(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(records, key = { it.id }) { record ->
+                        RecordCard(record, folders.firstOrNull { it.id == record.folderId }?.name, recordImages[record.id].orEmpty(), false, selectionMode, record.id in selected, isRecordAccessible(record), record.locked && !isRecordLockUnlocked(record), nowMillis, pinnedBackgroundColor.takeIf { record.pinned } ?: favoriteBackgroundColor.takeIf { record.favorite } ?: regularBackgroundColor ?: record.backgroundColorId, { if (isRecordAccessible(record)) onDetail(record) else onUnlockRequest(record) }, { onToggleFavorite(record) }, { onTogglePinned(record) }, { toggleSelection(selected, record.id) })
+                    }
                 }
             }
         }
@@ -261,7 +269,6 @@ private fun toggleSelection(selected: MutableList<Long>, id: Long) { if (id in s
 @Composable
 private fun FolderFilterRow(folders: List<Folder>, filter: RecordFilter, onFilterChange: (RecordFilter) -> Unit, onFolderUnlockRequest: (Folder) -> Unit) {
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val selectedIndex = folderFilterIndex(filter, folders)
     LaunchedEffect(selectedIndex, folders.size) {
         if (listState.layoutInfo.totalItemsCount > 0) {
@@ -292,34 +299,46 @@ private fun FolderFilterRow(folders: List<Folder>, filter: RecordFilter, onFilte
 }
 
 private fun Modifier.folderSwipeGesture(onFolderDelta: (Int) -> Unit): Modifier = pointerInput(onFolderDelta) {
-    var distance = 0f
-    detectHorizontalDragGestures(
-        onDragStart = { distance = 0f },
-        onHorizontalDrag = { change, dragAmount ->
-            change.consume()
-            distance += dragAmount
-        },
-        onDragEnd = {
-            if (kotlin.math.abs(distance) >= 64f) onFolderDelta(if (distance < 0f) 1 else -1)
-            distance = 0f
-        },
-        onDragCancel = { distance = 0f },
-    )
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitPointerEvent(PointerEventPass.Main).changes.firstOrNull() ?: break
+            if (!down.pressed) continue
+            var totalX = 0f
+            var totalY = 0f
+            var horizontalLocked = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull() ?: break
+                val deltaX = change.position.x - change.previousPosition.x
+                val deltaY = change.position.y - change.previousPosition.y
+                totalX += deltaX
+                totalY += deltaY
+
+                if (!horizontalLocked &&
+                    kotlin.math.abs(totalX) >= 64f &&
+                    kotlin.math.abs(totalX) > kotlin.math.abs(totalY)
+                ) {
+                    horizontalLocked = true
+                }
+                if (horizontalLocked && change.pressed) {
+                    change.consumePositionChange()
+                }
+                if (!change.pressed) break
+            }
+            folderSwipeDelta(totalX, totalY)?.let(onFolderDelta)
+        }
+    }
 }
 
 
 @Composable
-private fun RecordCard(record: Record, folderName: String?, imageUris: List<String>, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, nowMillis: Long, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit, onFolderDelta: (Int) -> Unit) {
+private fun RecordCard(record: Record, folderName: String?, imageUris: List<String>, grid: Boolean, selectionMode: Boolean, selected: Boolean, accessible: Boolean, showRecordLockIcon: Boolean, nowMillis: Long, cardBackgroundColor: String, onClick: () -> Unit, onToggleFavorite: () -> Unit, onTogglePinned: () -> Unit, onSelect: () -> Unit) {
     var imageIndex by remember(record.id, imageUris) { mutableStateOf(0) }
     val dueStatus = reminderDueStatus(record, nowMillis)
     val safeImageIndex = imageIndex.coerceIn(0, (imageUris.size - 1).coerceAtLeast(0))
     Card(
         onClick = when { selectionMode && accessible -> onSelect; selectionMode -> ({ }); else -> onClick },
-        modifier = Modifier.fillMaxWidth().then(
-            // Image previews own horizontal interaction (expand/thumbnail controls), so only
-            // text-only cards participate in folder swipes.
-            if (imageUris.isEmpty()) Modifier.folderSwipeGesture(onFolderDelta) else Modifier
-        ),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = recordBackgroundColor(cardBackgroundColor),
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -395,7 +414,7 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
             ) {
                 if (selectionMode && !grid) Checkbox(selected, { onSelect() }, enabled = accessible)
                 if (accessible) {
-                    RecordTextContent(record, folderName = null, showRecordLockIcon = showRecordLockIcon, grid = false, nowMillis = nowMillis, modifier = Modifier.weight(1f).folderSwipeGesture(onFolderDelta))
+                    RecordTextContent(record, folderName = null, showRecordLockIcon = showRecordLockIcon, grid = false, nowMillis = nowMillis, modifier = Modifier.weight(1f))
                 } else {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -425,19 +444,14 @@ private fun RecordCard(record: Record, folderName: String?, imageUris: List<Stri
         }
         if (selectionMode && grid && accessible) {
             Box(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 0.dp, end = 0.dp).size(48.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp).size(48.dp),
                 contentAlignment = Alignment.TopEnd,
             ) {
-                Box(
-                    modifier = Modifier.size(24.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Checkbox(
-                        checked = selected,
-                        onCheckedChange = { onSelect() },
-                        modifier = Modifier.size(48.dp).offset(x = (-4).dp, y = 4.dp),
-                    )
-                }
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onSelect() },
+                    modifier = Modifier.size(24.dp),
+                )
             }
         }
         }

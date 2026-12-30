@@ -57,10 +57,13 @@ import com.example.any_recording.data.ReminderPreferences
 import com.example.any_recording.ui.home.ReminderDiagnosticsScreen
 import com.example.any_recording.ui.home.SettingsScreen
 import com.example.any_recording.ui.home.TodoScreen
+import com.example.any_recording.ui.home.UpdateDetailsScreen
 import com.example.any_recording.ui.home.BillingScreen
 import com.example.any_recording.ui.record.EditScreen
 import com.example.any_recording.data.AppNoteQrCodec
 import com.example.any_recording.data.AppNoteQrPayload
+import com.example.any_recording.data.VersionCheckState
+import com.example.any_recording.data.VersionCheckViewModel
 import com.example.any_recording.ui.theme.AnyrecordingTheme
 
 private const val IMAGE_URIS_KEY = "imageUris"
@@ -113,6 +116,8 @@ private fun ThemedRecordApp(viewModel: RecordViewModel = viewModel(), notificati
 
 @Composable
 fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Long? = null) {
+    val versionCheckViewModel: VersionCheckViewModel = viewModel()
+    val versionCheckState by versionCheckViewModel.state.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val records by viewModel.records.collectAsStateWithLifecycle()
     val todos by viewModel.todos.collectAsStateWithLifecycle()
@@ -353,7 +358,9 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         composable("browser") {
             BrowserScreen(browserSettings.url) { navController.navigateToTopLevel("home") }
         }
-        composable("settings") {
+        composable("settings") { entry ->
+            val enterToken = entry.id.hashCode().toLong()
+            androidx.compose.runtime.LaunchedEffect(entry.id) { versionCheckViewModel.checkOnEnter(enterToken) }
             SettingsScreen(
                 browserSettings = browserSettings,
                 onBrowserSettingsChange = browserPreferences::update,
@@ -381,8 +388,10 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 eyeComfortStrength = appearanceSettings.eyeComfortStrength,
                 onEyeComfortEnabledChange = appearancePreferences::updateEyeComfortEnabled,
                 onEyeComfortStrengthChange = appearancePreferences::updateEyeComfortStrength,
-                qrDefaultMaxImports = qrDefaultMaxImports,
-                onQrDefaultMaxImportsChange = qrImportLimitPreferences::updateDefaultMaxImports
+                onQrDefaultMaxImportsChange = qrImportLimitPreferences::updateDefaultMaxImports,
+                versionCheckState = versionCheckState,
+                onRetryVersionCheck = versionCheckViewModel::retry,
+                onOpenUpdateDetails = { if (versionCheckState is VersionCheckState.Available) navController.navigate("update-details") }
 
             )
         }
@@ -401,6 +410,10 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 },
                 onBack = { navController.popBackStack() }
             )
+        }
+        composable("update-details") {
+            val release = (versionCheckState as? VersionCheckState.Available)?.release
+            if (release != null) UpdateDetailsScreen(release, BuildConfig.VERSION_NAME) { navController.popBackStack() }
         }
         composable("about") {
             AboutScreen(
@@ -543,9 +556,10 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     ) {
                         notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        viewModel.save(record, customFields, savedImageUris) { navController.popBackStack() }
+                        viewModel.save(record, customFields, savedImageUris) { _ -> navController.popBackStack() }
                     }
                 },
+                operationState == RecordOperationState.InProgress,
                 { navController.popBackStack() }
             )
         }

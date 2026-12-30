@@ -65,6 +65,7 @@ import com.example.any_recording.BuildConfig
 import com.example.any_recording.data.BrowserPreferences
 import com.example.any_recording.data.BrowserSettings
 import com.example.any_recording.data.QrImportLimitPreferences
+import com.example.any_recording.data.VersionCheckState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,7 +97,10 @@ fun SettingsScreen(
     onEyeComfortEnabledChange: (Boolean) -> Unit = {},
     onEyeComfortStrengthChange: (Float) -> Unit = {},
     qrDefaultMaxImports: Int = QrImportLimitPreferences.DEFAULT_MAX_IMPORTS,
-    onQrDefaultMaxImportsChange: (Int) -> Unit = {}
+    onQrDefaultMaxImportsChange: (Int) -> Unit = {},
+    versionCheckState: VersionCheckState = VersionCheckState.Idle,
+    onRetryVersionCheck: () -> Unit = {},
+    onOpenUpdateDetails: () -> Unit = {}
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置") }) },
@@ -144,6 +148,7 @@ fun SettingsScreen(
                     SettingsSectionTitle("二维码导入限制")
                     QrImportLimitCard(qrDefaultMaxImports, onQrDefaultMaxImportsChange)
                     SettingsSectionTitle("应用信息")
+                    VersionCheckCard(versionCheckState, onRetryVersionCheck, onOpenUpdateDetails)
                     SettingsInformationCard(onAbout = onAbout)
                 }
                 if (settingsScrollState.maxValue > 0) {
@@ -389,6 +394,29 @@ private fun QrImportLimitCard(defaultMaxImports: Int, onDefaultMaxImportsChange:
                 AppIconButton(onClick = { onDefaultMaxImportsChange((safeMaxImports + 1).coerceAtMost(QrImportLimitPreferences.MAX_IMPORTS)) }, enabled = safeMaxImports < QrImportLimitPreferences.MAX_IMPORTS) { Icon(Icons.Default.Add, "增加二维码最大导入次数") }
             }
         }
+    }
+}
+
+@Composable
+private fun VersionCheckCard(
+    state: VersionCheckState,
+    onRetry: () -> Unit,
+    onOpenDetails: () -> Unit
+) {
+    val (text, clickable, action) = when (state) {
+        VersionCheckState.Idle -> Triple("版本检查尚未开始", false, {})
+        VersionCheckState.Checking -> Triple("正在检查最新版本…", false, {})
+        is VersionCheckState.Available -> Triple("当前版本 ${state.currentVersion} · 发现新版本 ${state.release.latestVersion}（点击查看更新内容）", true, onOpenDetails)
+        is VersionCheckState.UpToDate -> Triple("当前版本 ${state.currentVersion}，已是最新版本", false, {})
+        is VersionCheckState.Failed -> Triple("暂时无法检查更新 · 点击重试", true, onRetry)
+    }
+    Card(
+        onClick = action,
+        enabled = clickable,
+        modifier = Modifier.fillMaxWidth().testTag("version_check_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (state is VersionCheckState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

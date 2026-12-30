@@ -4,6 +4,7 @@ import com.example.any_recording.data.Folder
 import com.example.any_recording.data.RecordFilter
 import com.example.any_recording.ui.home.folderFilterEntries
 import com.example.any_recording.ui.home.folderFilterIndex
+import com.example.any_recording.ui.home.folderSwipeDelta
 import com.example.any_recording.ui.home.nextFolderFilterIndex
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -20,8 +21,29 @@ class FolderFilterNavigationTest {
         assertEquals(2, folderFilterIndex(RecordFilter(folderId = 10L), folders))
     }
 
-    @Test fun nextIndexWrapsBothDirections() {
-        assertEquals(3, nextFolderFilterIndex(0, -1, 4))
-        assertEquals(0, nextFolderFilterIndex(3, 1, 4))
+    @Test fun swipeDirectionUsesLeftAsPreviousAndRightAsNext() {
+        assertEquals(0, nextFolderFilterIndex(0, -1, folderFilterEntries(folders).size))
+        assertEquals(1, nextFolderFilterIndex(0, 1, folderFilterEntries(folders).size))
+        assertEquals(3, nextFolderFilterIndex(3, 1, folderFilterEntries(folders).size))
+        assertEquals(0, nextFolderFilterIndex(1, -1, folderFilterEntries(folders).size))
     }
+
+    @Test fun oneCompletedGestureEmitsAtMostOneDelta() {
+        assertEquals(-1, folderSwipeDelta(-96f, 12f))
+        assertEquals(1, folderSwipeDelta(96f, 12f))
+        assertEquals(null, folderSwipeDelta(96f, 100f))
+        assertEquals(null, folderSwipeDelta(40f, 0f))
+    }
+
+    @Test fun verticalGestureDoesNotEmitFolderDelta() {
+        assertEquals(null, folderSwipeDelta(12f, 96f))
+        assertEquals(null, folderSwipeDelta(-12f, -96f))
+    }
+
+    @Test fun horizontalGestureUsesOneDeltaAfterThreshold() {
+        assertEquals(-1, folderSwipeDelta(-65f, 10f))
+        assertEquals(1, folderSwipeDelta(65f, -10f))
+        assertEquals(null, folderSwipeDelta(63f, 0f))
+    }
+
 }
