@@ -49,7 +49,7 @@ fun BillingScreen(
     onShareQr: (BillRecord, String?) -> Unit,
     onShareBundleQr: (BillBundleQrPayload) -> Unit
 ) {
-    var annual by rememberSaveable { mutableStateOf(false) }; var anchor by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }; var type by rememberSaveable { mutableStateOf<String?>(null) }; var categoryFilter by remember { mutableStateOf<BillCategoryFilter>(BillCategoryFilter.All) }; var keyword by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<BillRecord?>(null) }; var manage by remember { mutableStateOf(false) }
+    var annual by rememberSaveable { mutableStateOf(false) }; var anchor by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }; var type by rememberSaveable { mutableStateOf<String?>(null) }; var categoryFilter by remember { mutableStateOf<BillCategoryFilter>(BillCategoryFilter.All) }; var keyword by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<BillRecord?>(null) }; var pendingDelete by remember { mutableStateOf<BillRecord?>(null) }; var manage by remember { mutableStateOf(false) }
     val date = Instant.ofEpochMilli(anchor).atZone(ZoneId.systemDefault()); val period = BillingCalculator.period(date.year, if (annual) null else date.monthValue); val displayed = BillingCalculator.filter(bills, categories, period, type, categoryFilter, keyword); val totals = BillingCalculator.totals(displayed); val options = categories.filter { type == null || it.type == type }.sortedBy { it.sortOrder }
     val canNext = BillingCalculator.canMoveForward(BillPeriodCursor(date.year, if (annual) null else date.monthValue, annual), LocalDate.now())
     Scaffold(
@@ -82,7 +82,22 @@ fun BillingScreen(
             allCategories = categories,
             onDismiss = { editing = null },
             onSave = { updatedBill, onSuccess, onError -> onSave(updatedBill, onSuccess, onError) },
-            onDelete = { if (bill.id != 0L) onDelete(bill); editing = null }
+            onDelete = { pendingDelete = bill }
+        )
+    }
+    pendingDelete?.let { bill ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除账单？") },
+            text = { Text("确定删除这条${if (bill.type == BillType.INCOME) "收入" else "支出"}账单吗？删除后无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDelete(bill)
+                    pendingDelete = null
+                    editing = null
+                }) { Text("确认删除") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
         )
     }
     if (manage) CategoryManagerDialog(categories, { manage = false }, onAddCategory, onRenameCategory, onDeleteCategory, onReorder)
