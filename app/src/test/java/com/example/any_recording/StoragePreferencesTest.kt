@@ -8,6 +8,7 @@ import com.example.any_recording.data.PUBLIC_BACKUP_RELATIVE_PATH
 import com.example.any_recording.data.downloadActions
 import com.example.any_recording.data.isSafeHttpsGitHubUrl
 import com.example.any_recording.data.preferredDownloadUrl
+import com.example.any_recording.data.publicDirectoryFallbackPath
 import com.example.any_recording.data.safeDocumentFilename
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +41,11 @@ class StoragePreferencesTest {
         assertEquals("Download/anyrecording/apk", com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH)
         assertFalse(com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH.contains("primary:"))
         assertFalse(com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH.contains("document"))
+    }
+
+    @Test fun directoryFallbackUsesStableLogicalPath() {
+        assertEquals("Download/anyrecording/backup", publicDirectoryFallbackPath(PUBLIC_BACKUP_RELATIVE_PATH))
+        assertEquals("Download/anyrecording/apk", publicDirectoryFallbackPath(PUBLIC_APK_RELATIVE_PATH))
     }
 
     @Test fun downloadSlotsFollowProductOrder() {

@@ -2,6 +2,7 @@ package com.example.any_recording.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -13,6 +14,8 @@ const val PUBLIC_BACKUP_RELATIVE_PATH = "Download/anyrecording/backup/"
 const val PUBLIC_APK_RELATIVE_PATH = "Download/anyrecording/apk/"
 const val PUBLIC_BACKUP_DISPLAY_PATH = "Download/anyrecording/backup"
 const val PUBLIC_APK_DISPLAY_PATH = "Download/anyrecording/apk"
+
+fun publicDirectoryFallbackPath(relativePath: String): String = relativePath.trimEnd('/')
 
 /** Owns public backup/APK files without requiring a startup SAF grant. */
 class PublicDownloadStorage(context: Context) {
@@ -57,6 +60,36 @@ class PublicDownloadStorage(context: Context) {
         delete(uri)
         true
     }.getOrDefault(false)
+
+    /** Returns a non-authorizing intent that can locate an existing public file in the target folder. */
+    fun openDirectoryIntent(relativePath: String): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return runCatching {
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.MIME_TYPE),
+                "${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                arrayOf(normalizeRelativePath(relativePath)),
+                "${MediaStore.Downloads.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                val mimeType = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.MIME_TYPE)) ?: "application/octet-stream"
+                Intent(Intent.ACTION_VIEW).setDataAndType(
+                    Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()),
+                    mimeType
+                ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }.getOrNull()
+    }
+
+    /** Tries to open an existing public file without turning a missing folder into a permission flow. */
+    fun openDirectoryOrFallback(context: Context, relativePath: String, onFallback: (String) -> Unit = {}): String {
+        val displayPath = publicDirectoryFallbackPath(relativePath)
+        val intent = openDirectoryIntent(relativePath)
+        if (intent == null || runCatching { context.startActivity(intent) }.isFailure) onFallback(displayPath)
+        return displayPath
+    }
 
     companion object {
         fun safePublicFilename(filename: String): String {

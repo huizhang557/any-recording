@@ -21,7 +21,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -68,11 +67,6 @@ import com.example.any_recording.ui.home.SettingsScreen
 import com.example.any_recording.ui.home.TodoScreen
 import com.example.any_recording.ui.home.UpdateDetailsScreen
 import com.example.any_recording.ui.home.VersionUpdateHistoryScreen
-import com.example.any_recording.data.StoragePreferences
-import com.example.any_recording.data.documentDisplayName
-import com.example.any_recording.data.createTreeDocumentUri
-import com.example.any_recording.data.ensureDefaultApkDirectory
-import com.example.any_recording.data.ensureDefaultPublicDirectories
 import com.example.any_recording.data.PublicDownloadStorage
 import com.example.any_recording.data.PUBLIC_APK_RELATIVE_PATH
 import com.example.any_recording.data.PUBLIC_BACKUP_RELATIVE_PATH
@@ -80,19 +74,15 @@ import com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH
 import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
 import com.example.any_recording.ui.home.BillingScreen
 import com.example.any_recording.ui.record.EditScreen
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.example.any_recording.data.AppNoteQrCodec
 import com.example.any_recording.data.AppNoteQrPayload
 import com.example.any_recording.data.VersionCheckState
 import com.example.any_recording.data.VersionCheckViewModel
 import com.example.any_recording.ui.theme.AnyrecordingTheme
 
-private fun openPublicDirectory(context: android.content.Context, treeUri: Uri?) {
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-    treeUri?.let { intent.putExtra("android.provider.extra.INITIAL_URI", it) }
-    context.startActivity(intent)
+private fun openPublicDirectory(context: android.content.Context, storage: PublicDownloadStorage, relativePath: String, onFallback: () -> Unit) {
+    storage.openDirectoryOrFallback(context, relativePath) { onFallback() }
 }
 
 private const val IMAGE_URIS_KEY = "imageUris"
@@ -218,57 +208,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var encryptedImportPassword by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
     var pendingBackupIncludesImages by remember { mutableStateOf(false) }
-    val storagePreferences = remember(context) { StoragePreferences(context) }
     val versionDownloadManager = remember(context) {
         (context.applicationContext as AnyRecordingApplication).versionDownloadManager
     }
     val downloadState by versionDownloadManager.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val storage = remember(context) { PublicDownloadStorage(context) }
-    val publicStorageAvailable = remember(context) { storage.canCreatePending(".storage-check", "application/octet-stream", PUBLIC_BACKUP_RELATIVE_PATH) }
-    var backupTreeUri by remember { mutableStateOf(storagePreferences.backupTreeUri()) }
-    var apkTreeUri by remember { mutableStateOf(storagePreferences.apkTreeUri()) }
-    LaunchedEffect(Unit) { }
-    val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                .onSuccess {
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { ensureDefaultPublicDirectories(context, uri) } }
-                            .onSuccess { directories ->
-                                storagePreferences.setRootTreeUri(directories.rootTreeUri)
-                                storagePreferences.setBackupTreeUri(directories.backupTreeUri)
-                                storagePreferences.setApkTreeUri(directories.apkTreeUri)
-                                backupTreeUri = directories.backupTreeUri
-                                apkTreeUri = directories.apkTreeUri
-                                versionDownloadManager.setApkTreeUri(directories.apkTreeUri)
-                            }
-                            .onFailure { viewModel.reportError("无法创建 Download/anyrecording/backup，请重新选择保存位置") }
-                    }
-                }
-                .onFailure { viewModel.reportError("无法授权备份保存目录，请重新选择") }
-        }
-    }
-    val apkTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                .onSuccess {
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { ensureDefaultPublicDirectories(context, uri) } }
-                            .onSuccess { directories ->
-                                storagePreferences.setRootTreeUri(directories.rootTreeUri)
-                                storagePreferences.setBackupTreeUri(directories.backupTreeUri)
-                                storagePreferences.setApkTreeUri(directories.apkTreeUri)
-                                backupTreeUri = directories.backupTreeUri
-                                apkTreeUri = directories.apkTreeUri
-                                versionDownloadManager.setApkTreeUri(directories.apkTreeUri)
-                            }
-                            .onFailure { viewModel.reportError("无法创建 Download/anyrecording/apk，请重新选择保存位置") }
-                    }
-                }
-                .onFailure { viewModel.reportError("无法授权 APK 保存目录，请重新选择") }
-        }
-    }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
     var backupRestorePlan by remember { mutableStateOf<BackupImageContainerCodec.RestorePlan?>(null) }
     var pendingMarkdownZipPreview by remember { mutableStateOf<com.example.any_recording.data.MarkdownZipImportPreview?>(null) }
@@ -581,9 +525,9 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 currentVersion = BuildConfig.VERSION_NAME,
                 onBack = { navController.popBackStack() },
                 downloadState = downloadState,
-                apkLocation = if (publicStorageAvailable) PUBLIC_APK_DISPLAY_PATH else "公共目录不可用",
-                onChooseApkLocation = { apkTreePicker.launch(null) },
-                onOpenApkDirectory = { openPublicDirectory(context, apkTreeUri) },
+                apkLocation = PUBLIC_APK_DISPLAY_PATH,
+                onChooseApkLocation = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("APK 已保存到 Download/anyrecording/apk") } },
+                onOpenApkDirectory = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("APK 已保存到 Download/anyrecording/apk") } },
                 onPause = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.pause() },
                 onResume = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.resume() },
                 onCancel = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.cancel() },
@@ -635,8 +579,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         }
                     }.onFailure { viewModel.reportError("公共备份目录不可用，请使用备用导出") }
                 },
-                backupLocation = if (publicStorageAvailable) PUBLIC_BACKUP_DISPLAY_PATH else "公共目录不可用",
-                onChooseBackupLocation = { treePicker.launch(null) },
+                backupLocation = PUBLIC_BACKUP_DISPLAY_PATH,
+                onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { viewModel.reportError("备份已保存到 Download/anyrecording/backup") } },
                 onOpenBackup = { password ->
                     pendingBackupPassword = password
                     backupImport.launch(arrayOf("application/json", "application/octet-stream", "*/*"))

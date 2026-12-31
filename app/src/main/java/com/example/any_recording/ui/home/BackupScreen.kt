@@ -65,7 +65,7 @@ fun BackupScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("备份保存位置：$backupLocation")
-            OutlinedButton(onClick = onChooseBackupLocation, modifier = Modifier.fillMaxWidth()) { Text("选择备份保存位置") }
+            OutlinedButton(onClick = onChooseBackupLocation, modifier = Modifier.fillMaxWidth()) { Text("打开备份目录") }
             Text(if (includeImages) "将包含应用私有目录中的图片。恢复时只恢复备份容器内明确携带的图片，不会自动恢复外部 content/file URI。" else "不包含图片文件，仅保留图片 URI 元数据；外部图片不会自动恢复。")
             Text("导出备份")
             ExportModeOption(
