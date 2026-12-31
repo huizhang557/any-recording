@@ -48,8 +48,8 @@ fun BillingScreen(
     onShareQr: (BillRecord, String?) -> Unit,
     onShareBundleQr: (BillBundleQrPayload) -> Unit
 ) {
-    var annual by rememberSaveable { mutableStateOf(false) }; var anchor by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }; var type by rememberSaveable { mutableStateOf<String?>(null) }; var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }; var keyword by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<BillRecord?>(null) }; var manage by remember { mutableStateOf(false) }
-    val date = Instant.ofEpochMilli(anchor).atZone(ZoneId.systemDefault()); val period = BillingCalculator.period(date.year, if (annual) null else date.monthValue); val displayed = BillingCalculator.filter(bills, categories, period, type, categoryId, keyword); val totals = BillingCalculator.totals(displayed); val options = categories.filter { type == null || it.type == type }.sortedBy { it.sortOrder }
+    var annual by rememberSaveable { mutableStateOf(false) }; var anchor by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }; var type by rememberSaveable { mutableStateOf<String?>(null) }; var categoryFilter by rememberSaveable { mutableStateOf<BillCategoryFilter>(BillCategoryFilter.All) }; var keyword by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<BillRecord?>(null) }; var manage by remember { mutableStateOf(false) }
+    val date = Instant.ofEpochMilli(anchor).atZone(ZoneId.systemDefault()); val period = BillingCalculator.period(date.year, if (annual) null else date.monthValue); val displayed = BillingCalculator.filter(bills, categories, period, type, categoryFilter, keyword); val totals = BillingCalculator.totals(displayed); val options = categories.filter { type == null || it.type == type }.sortedBy { it.sortOrder }
     val canNext = BillingCalculator.canMoveForward(BillPeriodCursor(date.year, if (annual) null else date.monthValue, annual), LocalDate.now())
     Scaffold(
         topBar = { TopAppBar({ Text("账单") }, actions = { AppIconButton({ manage = true }) { Icon(Icons.Default.Category, "管理分类") } }) },
@@ -69,7 +69,8 @@ fun BillingScreen(
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { SummaryCard(period, totals, annual, canNext, { annual = !annual }, { anchor = if (annual) date.minusYears(1).toInstant().toEpochMilli() else date.minusMonths(1).toInstant().toEpochMilli() }, { anchor = if (annual) date.plusYears(1).toInstant().toEpochMilli() else date.plusMonths(1).toInstant().toEpochMilli() }, { onShareBundleQr(BillBundleQrPayload(annual, date.year, if (annual) null else date.monthValue, displayed.map { bill -> BillBundleItem(bill.type, bill.amountMinor, bill.occurredAt, categories.firstOrNull { it.id == bill.categoryId }?.name, bill.note, bill.createdAt) })) }) }
             item { OutlinedTextField(keyword, { keyword = it }, Modifier.fillMaxWidth(), label = { Text("搜索分类或备注") }, leadingIcon = { Icon(Icons.Default.Search, "搜索") }, singleLine = true) }
-            item { BillCategoryHorizontalSelector(type, categoryId, options, { selectedType -> type = selectedType ?: type; categoryId = null }, { categoryId = it }) }
+            item { BillCategoryHorizontalSelector(type, categoryFilter, options, { selectedType -> type = selectedType }, { selectedFilter -> categoryFilter = selectedFilter }) }
+
             if (displayed.isEmpty()) item { Text("当前周期没有符合条件的账单", Modifier.fillMaxWidth().padding(32.dp)) }
             items(displayed, key = { it.id }) { bill -> BillCard(bill, categories.firstOrNull { it.id == bill.categoryId }?.name, { editing = bill }, { onShareQr(bill, categories.firstOrNull { it.id == bill.categoryId }?.name) }) }
         }
@@ -89,15 +90,33 @@ fun BillingScreen(
 @Composable private fun SummaryCard(period: BillPeriod, totals: BillTotals, annual: Boolean, canNext: Boolean, onMode: () -> Unit, previous: () -> Unit, next: () -> Unit, onBundle: () -> Unit) = Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { AppIconButton(previous) { Icon(Icons.Default.ChevronLeft, "上一周期") }; Text(period.label, style = MaterialTheme.typography.titleLarge); AppIconButton(next, enabled = canNext) { Icon(Icons.Default.ChevronRight, "下一周期") } }; Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onMode) { Text(if (annual) "切换到月度" else "切换到年度") }; TextButton(onBundle) { Text("导出集合二维码") } }; Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("收入 ${BillingCalculator.formatAmount(totals.incomeMinor)}", color = Color(0xFF16803C)); Text("支出 ${BillingCalculator.formatAmount(totals.expenseMinor)}", color = MaterialTheme.colorScheme.error) }; Text("净额 ${BillingCalculator.formatAmount(totals.netMinor)}", style = MaterialTheme.typography.titleMedium) } }
 
 @Composable
-fun BillCategoryHorizontalSelector(type: String?, categoryId: Long?, categories: List<BillCategory>, onType: (String?) -> Unit, onCategory: (Long?) -> Unit) {
-    val state = rememberScrollState(); val selectedIndex = if (categoryId == null) 0 else categories.indexOfFirst { it.id == categoryId } + 1
-    LaunchedEffect(type, categoryId, categories.size) { state.animateScrollTo(selectedIndex.coerceAtLeast(0) * 72) }
+fun BillCategoryHorizontalSelector(type: String?, filter: BillCategoryFilter, categories: List<BillCategory>, onType: (String?) -> Unit, onFilter: (BillCategoryFilter) -> Unit) {
+    val state = rememberScrollState()
+    val selectedIndex = when (filter) {
+        BillCategoryFilter.All -> 0
+        BillCategoryFilter.Uncategorized -> 1
+        is BillCategoryFilter.Specific -> categories.indexOfFirst { it.id == filter.categoryId } + 2
+    }
+    LaunchedEffect(type, filter, categories.size) { state.animateScrollTo(selectedIndex.coerceAtLeast(0) * 72) }
     Row(Modifier.fillMaxWidth().horizontalScroll(state), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(type == null && categoryId == null, { onType(null); onCategory(null) }, { Text("未分类") })
-        FilterChip(type == null && categoryId == null, { onType(null); onCategory(null) }, { Text("全部") })
-        categories.forEach { category -> FilterChip(category.id == categoryId, { onType(category.type); onCategory(category.id) }, { Text(category.name) }) }
+        FilterChip(filter == BillCategoryFilter.All && type == null, { onType(null); onFilter(BillCategoryFilter.All) }, { Text("全部") })
+        FilterChip(filter == BillCategoryFilter.Uncategorized && type == null, { onType(null); onFilter(BillCategoryFilter.Uncategorized) }, { Text("未分类") })
+        FilterChip(type == BillType.INCOME && filter == BillCategoryFilter.All, { onType(BillType.INCOME); onFilter(BillCategoryFilter.All) }, { Text("收入") })
+        FilterChip(type == BillType.EXPENSE && filter == BillCategoryFilter.All, { onType(BillType.EXPENSE); onFilter(BillCategoryFilter.All) }, { Text("支出") })
+        categories.forEach { category ->
+            FilterChip(filter == BillCategoryFilter.Specific(category.id), { onType(category.type); onFilter(BillCategoryFilter.Specific(category.id)) }, { Text(category.name) })
+        }
     }
 }
+
+@Composable
+private fun BillCategoryHorizontalSelector(type: String?, categoryId: Long?, categories: List<BillCategory>, onType: (String?) -> Unit, onCategory: (Long?) -> Unit) {
+    val filter = categoryId?.let(BillCategoryFilter::Specific) ?: BillCategoryFilter.All
+    BillCategoryHorizontalSelector(type, filter, categories, onType) { selected ->
+        onCategory((selected as? BillCategoryFilter.Specific)?.categoryId)
+    }
+}
+
 @Composable private fun BillCard(bill: BillRecord, categoryName: String?, onEdit: () -> Unit, onQr: () -> Unit) = Card(onClick = onEdit, Modifier.fillMaxWidth()) { Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)) { Text(categoryName ?: "未分类", style = MaterialTheme.typography.titleMedium); Text("${if (bill.type == BillType.INCOME) "收入" else "支出"} · ${BillingCalculator.dayLabel(bill.occurredAt)}"); if (bill.note.isNotBlank()) Text(bill.note, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Column(horizontalAlignment = Alignment.End) { Text((if (bill.type == BillType.INCOME) "+" else "-") + BillingCalculator.formatAmount(bill.amountMinor), color = if (bill.type == BillType.INCOME) Color(0xFF16803C) else MaterialTheme.colorScheme.error); AppIconButton(onQr) { Icon(Icons.Default.QrCode, "导出账单二维码") } } } }
 
 @Composable private fun BillEditorDialog(initial: BillRecord, allCategories: List<BillCategory>, onDismiss: () -> Unit, onSave: (BillRecord, () -> Unit, (String) -> Unit) -> Unit, onDelete: () -> Unit) {

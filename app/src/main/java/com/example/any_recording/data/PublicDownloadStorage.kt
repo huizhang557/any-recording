@@ -84,11 +84,11 @@ class PublicDownloadStorage(context: Context) {
     fun openDirectoryIntent(relativePath: String): Intent? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         return runCatching {
-            resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.MIME_TYPE), "${MediaStore.Downloads.RELATIVE_PATH} = ?", arrayOf(normalizeRelativePath(relativePath)), "${MediaStore.Downloads.DATE_ADDED} DESC")?.use { cursor ->
-                if (!cursor.moveToFirst()) return@use null
-                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
-                val mimeType = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.MIME_TYPE)) ?: "application/octet-stream"
-                Intent(Intent.ACTION_VIEW).setDataAndType(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()), mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val initialUri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                putExtra("android.provider.extra.SHOW_ADVANCED", true)
+                putExtra("android.provider.extra.INITIAL_URI", initialUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             }
         }.getOrNull()
     }

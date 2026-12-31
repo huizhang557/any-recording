@@ -254,15 +254,15 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                             }
                         }
                             .onSuccess { backupPreview = it }
-                            .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
+                                                .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
                     }
                 } else {
                     runCatching { BackupJsonCodec.decode(bytes) }
                         .onSuccess { backupPreview = it }
-                        .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
+                                            .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
                 }
             }
-            .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
+                                .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
         pendingBackupPassword = null
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -369,7 +369,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         }
                     }
                             .onSuccess { backupPreview = it; pendingEncryptedImportBytes = null }
-                            .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
+                                                .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
                     }
                 ) { Text("读取") }
             },
@@ -528,8 +528,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onBack = { navController.popBackStack() },
                 downloadState = downloadState,
                 apkLocation = PUBLIC_APK_DISPLAY_PATH,
-                onChooseApkLocation = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("APK 已保存到 Download/anyrecording/apk") } },
-                onOpenApkDirectory = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("APK 已保存到 Download/anyrecording/apk") } },
+                onChooseApkLocation = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("目录未打开；APK 仍保存在 Download/anyrecording/apk") } },
+                onOpenApkDirectory = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("目录未打开；APK 仍保存在 Download/anyrecording/apk") } },
                 onPause = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.pause() },
                 onResume = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.resume() },
                 onCancel = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.cancel() },
@@ -537,7 +537,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onDismissMessage = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.dismissMessage() },
                 onDelete = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.deleteCompleted() },
                 onDownload = { release, isRollback -> (context.applicationContext as AnyRecordingApplication).versionDownloadManager.start(release, isRollback) },
-                onInstall = { completed -> (context.applicationContext as AnyRecordingApplication).versionDownloadManager.installCompleted(completed) }
+                onInstall = { completed -> (context.applicationContext as AnyRecordingApplication).versionDownloadManager.installCompleted(completed) },
+                onRefreshDownloadState = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.refreshFileState() }
             )
         }
         composable("about") {
@@ -585,7 +586,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     }.onFailure { exception -> backupStatus = "备份失败：${exception.message ?: "未知错误"}" }
                 },
                 backupLocation = PUBLIC_BACKUP_DISPLAY_PATH,
-                onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { viewModel.reportError("备份已保存到 Download/anyrecording/backup") } },
+                onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { backupStatus = "目录未打开；备份仍保存在 Download/anyrecording/backup" } },
                 onOpenBackup = { password ->
                     pendingBackupPassword = password
                     backupImport.launch(arrayOf("application/json", "application/octet-stream", "*/*"))

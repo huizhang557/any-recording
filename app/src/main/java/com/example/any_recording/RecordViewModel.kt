@@ -2,6 +2,7 @@ package com.example.any_recording
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.any_recording.data.ImagePersistenceManager
@@ -93,7 +94,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
                 Record(id = 0, title = preview.title, note = importedDocument.plainText(), richTextJson = com.example.any_recording.data.RichTextJsonCodec.encode(importedDocument)),
                 imageUris = uris
             )
-            ReminderScheduler.sync(getApplication(), record)
+            syncReminderSafely(record)
+
             onSuccess(record.id)
         } catch (exception: Exception) {
             createdUris.forEach(imageStorage::delete)
@@ -105,7 +107,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save(record: Record, fields: List<RecordField>? = null, imageUris: List<String>? = null, onSuccess: ((Record) -> Unit)? = null) = runOperation {
         val savedRecord = repository.save(record.copy(updatedAt = System.currentTimeMillis()), fields, imageUris)
-        ReminderScheduler.sync(getApplication(), savedRecord)
+        syncReminderSafely(savedRecord)
+
         onSuccess?.invoke(savedRecord)
     }
 
@@ -208,7 +211,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun backupSnapshot(): BackupSnapshot = repository.snapshot()
     fun importBackup(snapshot: BackupSnapshot, mode: BackupImportMode, onSuccess: (() -> Unit)? = null) = runOperation {
         val imported = repository.import(snapshot, mode)
-        imported.forEach { ReminderScheduler.sync(getApplication(), it) }
+        imported.forEach { record -> syncReminderSafely(record) }
         onSuccess?.invoke()
     }
     fun importBackup(plan: com.example.any_recording.data.BackupImageContainerCodec.RestorePlan, mode: BackupImportMode, onSuccess: (() -> Unit)? = null) = runOperation {
@@ -220,7 +223,7 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
             }
             val importedSnapshot = com.example.any_recording.data.BackupImageContainerCodec.remapSnapshot(plan, uriByEntry)
             val imported = repository.import(importedSnapshot, mode)
-            imported.forEach { ReminderScheduler.sync(getApplication(), it) }
+            imported.forEach { record -> syncReminderSafely(record) }
             imageStorage.cleanupUnreferencedImages(repository.snapshot().records.flatMap { it.imageUris }.toSet())
             onSuccess?.invoke()
         } catch (exception: Exception) {
@@ -232,15 +235,22 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importQr(payload: com.example.any_recording.data.AppNoteQrPayload, onSuccess: (Long) -> Unit) = runOperation {
         val imported = repository.importQr(payload)
-        ReminderScheduler.sync(getApplication(), imported)
+        syncReminderSafely(imported)
+
         onSuccess(imported.id)
     }
     fun rescheduleAllReminders(onComplete: (() -> Unit)? = null) = runOperation {
         repository.recordsWithReminders().forEach { record ->
-            ReminderScheduler.sync(getApplication(), record)
+            syncReminderSafely(record)
+
         }
         onComplete?.invoke()
     }
+    private fun syncReminderSafely(record: Record) {
+        runCatching { ReminderScheduler.sync(getApplication(), record) }
+            .onFailure { exception -> Log.e("RecordViewModel", "提醒同步失败，记录 ${record.id} 已保留", exception) }
+    }
+
     fun clearOperationError() { _operationState.value = RecordOperationState.Idle }
     fun reportError(message: String) { _operationState.value = RecordOperationState.Error(message) }
 

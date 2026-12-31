@@ -10,7 +10,7 @@ class BillingDataTest {
     @Test fun monthlyFilter_andTotalsRespectLocalBoundary() {
         val zone = ZoneId.of("Asia/Shanghai"); val period = BillingCalculator.period(2025, 2, zone)
         val bills = listOf(BillRecord(type = BillType.INCOME, amountMinor = 500, occurredAt = period.startInclusive), BillRecord(type = BillType.EXPENSE, amountMinor = 200, occurredAt = period.endExclusive - 1), BillRecord(type = BillType.EXPENSE, amountMinor = 999, occurredAt = period.endExclusive))
-        val filtered = BillingCalculator.filter(bills, emptyList(), period, null, null, "")
+        val filtered = BillingCalculator.filter(bills, emptyList(), period, null, BillCategoryFilter.All, "")
         assertEquals(2, filtered.size); assertEquals(BillTotals(500, 200), BillingCalculator.totals(filtered))
     }
     @Test fun backupVersionOne_decodesWithEmptyBills() {
@@ -25,7 +25,19 @@ class BillingDataTest {
 
         val emittedBills = listOf(savedBill)
 
-        assertEquals(listOf(savedBill), BillingCalculator.filter(emittedBills, emptyList(), period, null, null, ""))
+        assertEquals(listOf(savedBill), BillingCalculator.filter(emittedBills, emptyList(), period, null, BillCategoryFilter.All, ""))
+    }
+
+    @Test fun categoryFilters_areMutuallyExclusive() {
+        val period = BillingCalculator.period(2025, 2, ZoneId.of("Asia/Shanghai"))
+        val bills = listOf(
+            BillRecord(id = 1, type = BillType.EXPENSE, amountMinor = 100, occurredAt = period.startInclusive),
+            BillRecord(id = 2, type = BillType.EXPENSE, amountMinor = 200, occurredAt = period.startInclusive, categoryId = 7)
+        )
+        val categories = listOf(BillCategory(id = 7, type = BillType.EXPENSE, name = "餐饮"))
+        assertEquals(listOf(1L), BillingCalculator.filter(bills, categories, period, null, BillCategoryFilter.Uncategorized, "").map { it.id })
+        assertEquals(listOf(2L), BillingCalculator.filter(bills, categories, period, null, BillCategoryFilter.Specific(7), "").map { it.id })
+        assertEquals(listOf(2L, 1L), BillingCalculator.filter(bills, categories, period, null, BillCategoryFilter.All, "").map { it.id })
     }
 
     @Test fun saveCallbacks_areOnlyExpectedToCloseAfterSuccessfulSave() {

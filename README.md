@@ -12,7 +12,9 @@
 - 版本 APK 完成状态会按文件名和 `Download/anyrecording/apk` 的真实 MediaStore 文件刷新；外部删除后显示文件缺失并允许重新下载，安装按钮会安全禁用，删除/重试会再次查询真实文件。
 - 下载卡按 Downloading、Paused/Interrupted、Preparing、Completed、Failed 的固定操作顺序显示，并保留暂停/继续免确认、取消/重试/删除/安装确认策略；网络重试使用 Refresh 图标按钮。
 - 更新说明保持约 260dp 的内部滚动区域和滚动条；版本选择菜单最多显示 5 条单行版本项，小圆角控件与 Material 主题一致。
-- 新增/更新纯 JVM 覆盖目录不可用显示、固定逻辑路径、下载操作顺序和文件名路径安全；不伪造 Android SAF 的真实环境测试。
+- 账单筛选使用明确的“全部/未分类/具体分类”状态，并独立支持全部类型、收入和支出，三类筛选互不混淆；新增 JVM 互斥筛选测试。
+- 加密备份读取失败显示在备份页，不再串入全局错误弹窗；数据库导入成功后，单条提醒调度失败只记录 Log.e，不回滚已导入数据。
+- 打开备份/APK目录使用目录选择器，不再把目录中的第一个文件当作目录打开；目录选择失败只显示保存路径 fallback，不影响 MediaStore 保存。
 
 
 版本检查仍使用固定的 HTTPS GitHub Releases API；新增“设置 → 应用信息 → 版本更新和回滚”页面，可查看非 draft Release、预发布标记、Release 说明、APK 大小、当前版本和历史版本。仅接受 `github.com/huizhang557/any-recording/releases/...` 及其 APK asset 地址。

@@ -79,6 +79,12 @@ data class BillTotals(val incomeMinor: Long, val expenseMinor: Long) { val netMi
 
 data class BillPeriodCursor(val year: Int, val month: Int?, val annual: Boolean)
 
+sealed interface BillCategoryFilter {
+    data object All : BillCategoryFilter
+    data object Uncategorized : BillCategoryFilter
+    data class Specific(val categoryId: Long) : BillCategoryFilter
+}
+
 object BillingCalculator {
     fun parseAmountMinor(text: String): Long? = runCatching {
         val value = text.trim().replace(",", "").toBigDecimal()
@@ -91,11 +97,26 @@ object BillingCalculator {
         return BillPeriod(start.toInstant().toEpochMilli(), end.toInstant().toEpochMilli(), if (month == null) "${year}年" else "${year}年${month}月")
     }
     fun totals(bills: List<BillRecord>): BillTotals = BillTotals(bills.filter { it.type == BillType.INCOME }.sumOf { it.amountMinor }, bills.filter { it.type == BillType.EXPENSE }.sumOf { it.amountMinor })
-    fun filter(bills: List<BillRecord>, categories: List<BillCategory>, period: BillPeriod, type: String?, categoryId: Long?, keyword: String): List<BillRecord> {
+    fun filter(
+        bills: List<BillRecord>,
+        categories: List<BillCategory>,
+        period: BillPeriod,
+        type: String?,
+        categoryFilter: BillCategoryFilter,
+        keyword: String
+    ): List<BillRecord> {
         val names = categories.associate { it.id to it.name }
         val normalized = keyword.trim()
-        return bills.filter { bill -> bill.occurredAt in period.startInclusive until period.endExclusive && (type == null || bill.type == type) && (categoryId == null || bill.categoryId == categoryId) && (normalized.isEmpty() || bill.note.contains(normalized, true) || names[bill.categoryId].orEmpty().contains(normalized, true)) }
-            .sortedWith(compareByDescending<BillRecord> { it.occurredAt }.thenByDescending { it.id })
+        return bills.filter { bill ->
+            bill.occurredAt in period.startInclusive until period.endExclusive &&
+                (type == null || bill.type == type) &&
+                when (categoryFilter) {
+                    BillCategoryFilter.All -> true
+                    BillCategoryFilter.Uncategorized -> bill.categoryId == null
+                    is BillCategoryFilter.Specific -> bill.categoryId == categoryFilter.categoryId
+                } &&
+                (normalized.isEmpty() || bill.note.contains(normalized, true) || names[bill.categoryId].orEmpty().contains(normalized, true))
+        }.sortedWith(compareByDescending<BillRecord> { it.occurredAt }.thenByDescending { it.id })
     }
     fun dayLabel(millis: Long, zoneId: ZoneId = ZoneId.systemDefault()): String = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate().toString()
 
