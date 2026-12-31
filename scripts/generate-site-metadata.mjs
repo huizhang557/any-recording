@@ -63,7 +63,7 @@ function firstString(...values) {
 function formatSize(bytes) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value <= 0) return '未知';
-  return `${(value / 1000000).toFixed(1)} MB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function selectApk(assets) {
