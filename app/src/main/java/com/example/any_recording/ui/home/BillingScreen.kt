@@ -48,7 +48,7 @@ fun BillingScreen(
     onShareQr: (BillRecord, String?) -> Unit,
     onShareBundleQr: (BillBundleQrPayload) -> Unit
 ) {
-    var annual by rememberSaveable { mutableStateOf(false) }; var anchor by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }; var type by rememberSaveable { mutableStateOf<String?>(null) }; var categoryFilter by rememberSaveable { mutableStateOf<BillCategoryFilter>(BillCategoryFilter.All) }; var keyword by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<BillRecord?>(null) }; var manage by remember { mutableStateOf(false) }
+    var annual by rememberSaveable { mutableStateOf(false) }; var anchor by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }; var type by rememberSaveable { mutableStateOf<String?>(null) }; var categoryFilter by remember { mutableStateOf<BillCategoryFilter>(BillCategoryFilter.All) }; var keyword by rememberSaveable { mutableStateOf("") }; var editing by remember { mutableStateOf<BillRecord?>(null) }; var manage by remember { mutableStateOf(false) }
     val date = Instant.ofEpochMilli(anchor).atZone(ZoneId.systemDefault()); val period = BillingCalculator.period(date.year, if (annual) null else date.monthValue); val displayed = BillingCalculator.filter(bills, categories, period, type, categoryFilter, keyword); val totals = BillingCalculator.totals(displayed); val options = categories.filter { type == null || it.type == type }.sortedBy { it.sortOrder }
     val canNext = BillingCalculator.canMoveForward(BillPeriodCursor(date.year, if (annual) null else date.monthValue, annual), LocalDate.now())
     Scaffold(
