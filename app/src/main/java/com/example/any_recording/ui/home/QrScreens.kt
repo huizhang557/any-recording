@@ -83,29 +83,55 @@ fun QrScannerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember { PreviewView(context) }
     val executor = remember { Executors.newSingleThreadExecutor() }
-    var consumed by remember { mutableStateOf(false) }
+    val consumed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val cameraProvider = remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
         val listener = Runnable {
-            val provider = providerFuture.get()
+            val provider = runCatching { providerFuture.get() }.getOrNull()
+            if (provider == null) {
+                onInvalid("相机初始化失败，请重试")
+                return@Runnable
+            }
+            cameraProvider.value = provider
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
             val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
             analysis.setAnalyzer(executor) { proxy ->
                 val mediaImage = proxy.image
-                if (mediaImage == null || consumed) { proxy.close(); return@setAnalyzer }
+                if (mediaImage == null || consumed.get()) {
+                    proxy.close()
+                    return@setAnalyzer
+                }
                 scanner.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
                     .addOnSuccessListener { codes ->
-                        val raw = codes.firstOrNull()?.rawValue
-                        if (raw != null && !consumed) { consumed = true; analysis.clearAnalyzer(); onDetected(raw) }
-                    }.addOnFailureListener { onInvalid("无法识别二维码，请重试") }.addOnCompleteListener { proxy.close() }
+                        val raw = codes.firstOrNull()?.rawValue?.takeIf { it.isNotBlank() }
+                        if (raw != null && consumed.compareAndSet(false, true)) {
+                            analysis.clearAnalyzer()
+                            runCatching { provider.unbindAll() }
+                            onDetected(raw)
+                        }
+                    }
+                    .addOnFailureListener {
+                        if (consumed.compareAndSet(false, true)) onInvalid("无法识别二维码，请重试")
+                    }
+                    .addOnCompleteListener { proxy.close() }
             }
-            runCatching { provider.unbindAll(); provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis) }
-                .onFailure { onInvalid("相机初始化失败：${it.message ?: "请检查相机权限"}") }
+            runCatching {
+                provider.unbindAll()
+                provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            }.onFailure {
+                if (consumed.compareAndSet(false, true)) onInvalid("相机初始化失败：${it.message ?: "请检查相机权限"}")
+            }
         }
         providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
-        onDispose { runCatching { providerFuture.get().unbindAll() }; scanner.close(); executor.shutdown() }
+        onDispose {
+            consumed.set(true)
+            runCatching { cameraProvider.value?.unbindAll() }
+            scanner.close()
+            executor.shutdownNow()
+        }
     }
     Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "关闭扫码") } }) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) { AndroidView({ previewView }, Modifier.fillMaxSize()); Text(hint, Modifier.align(Alignment.BottomCenter).padding(24.dp), color = androidx.compose.ui.graphics.Color.White) }
