@@ -1,0 +1,70 @@
+package com.example.any_recording.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
+import java.io.OutputStream
+
+const val PUBLIC_BACKUP_RELATIVE_PATH = "Download/anyrecording/backup/"
+const val PUBLIC_APK_RELATIVE_PATH = "Download/anyrecording/apk/"
+const val PUBLIC_BACKUP_DISPLAY_PATH = "Download/anyrecording/backup"
+const val PUBLIC_APK_DISPLAY_PATH = "Download/anyrecording/apk"
+
+/** Owns public backup/APK files without requiring a startup SAF grant. */
+class PublicDownloadStorage(context: Context) {
+    private val appContext = context.applicationContext
+    private val resolver = appContext.contentResolver
+
+    fun createPendingDownload(filename: String, mimeType: String, relativePath: String): Uri {
+        val safeName = safePublicFilename(filename)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, normalizeRelativePath(relativePath))
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            return resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("公共 Download 目录不可用")
+        }
+        val directory = File(appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), relativePath.substringAfter("Download/").trim('/'))
+        check(directory.mkdirs() || directory.isDirectory) { "应用专用 Download 目录不可用" }
+        return Uri.fromFile(File(directory, safeName))
+    }
+
+    fun finish(uri: Uri) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        }
+    }
+
+    fun delete(uri: Uri): Boolean = if (uri.scheme == "file") File(uri.path.orEmpty()).delete() else resolver.delete(uri, null, null) > 0
+
+    fun exists(uri: Uri): Boolean = if (uri.scheme == "file") File(uri.path.orEmpty()).isFile else resolver.query(uri, arrayOf(MediaStore.Downloads._ID), null, null, null)?.use { it.moveToFirst() } == true
+
+    fun openOutputStream(uri: Uri): OutputStream = if (uri.scheme == "file") {
+        File(uri.path.orEmpty()).outputStream()
+    } else {
+        resolver.openOutputStream(uri, "w") ?: error("无法写入公共 Download 文件")
+    }
+
+    fun canCreatePending(filename: String, mimeType: String, relativePath: String): Boolean = runCatching {
+        val uri = createPendingDownload(filename, mimeType, relativePath)
+        delete(uri)
+        true
+    }.getOrDefault(false)
+
+    companion object {
+        fun safePublicFilename(filename: String): String {
+            val normalized = filename.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('.').take(127)
+            return normalized.takeIf { it.isNotBlank() && it.any(Char::isLetterOrDigit) } ?: "download"
+        }
+
+        private fun normalizeRelativePath(path: String): String = path.trimEnd('/') + "/"
+    }
+}

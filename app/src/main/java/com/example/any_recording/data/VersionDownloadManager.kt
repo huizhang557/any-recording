@@ -75,10 +75,11 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
     private val connectivityChecker = VersionConnectivityChecker()
     private val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val storagePreferences = StoragePreferences(context)
+    private val storage = PublicDownloadStorage(context)
     private val downloadDirectory: File by lazy { File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir, DOWNLOAD_DIR).apply { mkdirs() } }
     init { scope.launch { restore() } }
 
-    fun setApkTreeUri(uri: Uri?) { storagePreferences.setApkTreeUri(uri); setStorageTreeUri(uri) }
+    fun setApkTreeUri(uri: Uri?) { storagePreferences.setApkTreeUri(uri) }
     fun apkTreeUri(): Uri? = storagePreferences.apkTreeUri()
     fun setStorageTreeUri(uri: Uri?) { preferences.edit().putString(TREE_URI, uri?.toString()).apply() }
 
@@ -87,7 +88,7 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
         val temporary = safeFile(metadata.temporaryFilename)
         val completedFile = metadata.completedFilename?.let(::safeFile)
         val completedUri = metadata.completedUri?.let(Uri::parse)
-        if (metadata.state == PersistedDownloadState.COMPLETED && ((completedFile?.isFile == true) || completedUri != null)) {
+        if (metadata.state == PersistedDownloadState.COMPLETED && ((completedFile?.isFile == true) || (completedUri != null && runCatching { storage.exists(completedUri) }.getOrDefault(false)))) {
             val release = restoredRelease(metadata); task = Task(metadata.version, metadata.url, release, metadata.isRollback)
             _state.value = DownloadState.Completed(completedFile, metadata.version, metadata.isRollback, metadata.completedFilename ?: "随手记-v${metadata.version}.apk", PUBLIC_APK_DISPLAY_PATH, completedUri)
         } else if (temporary?.isFile == true) {
@@ -106,17 +107,14 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
     fun cancel() { val current = task ?: return; if (_state.value !is DownloadState.Preparing && _state.value !is DownloadState.Downloading && _state.value !is DownloadState.Paused && _state.value !is DownloadState.Interrupted) return; cancelRequested = true; pauseRequested = false; if (_state.value is DownloadState.Paused || _state.value is DownloadState.Interrupted || job == null) finalizeCancel(current) }
     fun cleanupTask() { val current = task ?: return; if (_state.value !is DownloadState.Failed && _state.value !is DownloadState.Cancelled && _state.value !is DownloadState.Paused && _state.value !is DownloadState.Interrupted) return; safeFile("${current.version}.apk.part")?.delete(); clearMetadata(); task = null; _state.value = DownloadState.Idle }
     fun dismissMessage() { if (_state.value is DownloadState.Failed || _state.value is DownloadState.Cancelled) _state.value = DownloadState.Idle }
-    fun deleteCompleted() { val completed = _state.value as? DownloadState.Completed ?: return; completed.file?.delete(); completed.contentUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }; clearMetadata(); task = null; _state.value = DownloadState.Idle }
+    fun deleteCompleted() { val completed = _state.value as? DownloadState.Completed ?: return; completed.file?.delete(); completed.contentUri?.let { runCatching { storage.delete(it) } }; clearMetadata(); task = null; _state.value = DownloadState.Idle }
 
     private fun launchDownload(downloadTask: Task, resuming: Boolean) { job = scope.launch {
         if (!resuming) _state.value = DownloadState.Preparing
         try {
-            val root = storagePreferences.rootTreeUri() ?: error("目录不可用，请授权 Download")
-            val directories = ensureDefaultPublicDirectories(context, root)
-            storagePreferences.setRootTreeUri(directories.rootTreeUri)
-            storagePreferences.setBackupTreeUri(directories.backupTreeUri)
-            storagePreferences.setApkTreeUri(directories.apkTreeUri)
             val connectivity = connectivityChecker.check(); if (!connectivity.available) error(connectivity.reason ?: "GitHub 暂时无法访问/网络不可用")
+            val filename = safeDocumentFilename(downloadTask.version)
+            check(storage.canCreatePending(filename, "application/vnd.android.package-archive", PUBLIC_APK_RELATIVE_PATH)) { "公共目录不可用" }
             val privateFile = download(downloadTask)
             if (cancelRequested) { finalizeCancel(downloadTask); return@launch }
             val target = copyToSelectedTree(privateFile, downloadTask)
@@ -131,13 +129,15 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
 
     private data class Target(val filename: String, val displayPath: String, val contentUri: Uri?)
     private fun copyToSelectedTree(source: File, downloadTask: Task): Target {
-        val root = storagePreferences.rootTreeUri() ?: throw IllegalStateException("目录不可用，请授权 Download")
-        val tree = runCatching { ensureDefaultPublicDirectories(context, root).apkTreeUri }
-            .getOrElse { throw IllegalStateException("APK 保存目录不可用，请重新授权 Download", it) }
-        storagePreferences.setApkTreeUri(tree)
         val filename = safeDocumentFilename(downloadTask.version)
-        val uri = runCatching { createTreeDocumentUri(context, tree, filename, "application/vnd.android.package-archive") }.getOrElse { throw IllegalStateException("APK 保存目录不可用，请重新授权 Download", it) }
-        try { copyUri(context, source, uri) } catch (exception: Exception) { runCatching { context.contentResolver.delete(uri, null, null) }; throw IllegalStateException("APK 写入 Download/anyrecording/apk 失败，请重新授权 Download", exception) }
+        val uri = storage.createPendingDownload(filename, "application/vnd.android.package-archive", PUBLIC_APK_RELATIVE_PATH)
+        try {
+            storage.openOutputStream(uri).use { output -> source.inputStream().use { input -> input.copyTo(output) } }
+            storage.finish(uri)
+        } catch (exception: Exception) {
+            runCatching { storage.delete(uri) }
+            throw IllegalStateException("APK 写入 Download/anyrecording/apk 失败", exception)
+        }
         return Target(filename, PUBLIC_APK_DISPLAY_PATH, uri)
     }
     private fun publishPaused(t: Task) { val p = safeFile(temporaryName(t.version)) ?: return; persistInterrupted(t, PersistedDownloadState.PAUSED); _state.value = DownloadState.Paused(p.length(), t.release.apkSizeBytes, downloadPercent(p.length(), t.release.apkSizeBytes), t.version) }

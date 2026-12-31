@@ -2,8 +2,9 @@ package com.example.any_recording
 
 import com.example.any_recording.data.DownloadAction
 import com.example.any_recording.data.DownloadState
-import com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH
-import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
+import com.example.any_recording.data.PublicDownloadStorage
+import com.example.any_recording.data.PUBLIC_APK_RELATIVE_PATH
+import com.example.any_recording.data.PUBLIC_BACKUP_RELATIVE_PATH
 import com.example.any_recording.data.downloadActions
 import com.example.any_recording.data.isSafeHttpsGitHubUrl
 import com.example.any_recording.data.preferredDownloadUrl
@@ -28,11 +29,17 @@ class StoragePreferencesTest {
         assertFalse(isSafeHttpsGitHubUrl("http://github.com/huizhang557/any-recording/a"))
     }
 
+    @Test fun mediaStorePathsAndFilenamesAreStable() {
+        assertEquals("Download/anyrecording/backup/", PUBLIC_BACKUP_RELATIVE_PATH)
+        assertEquals("Download/anyrecording/apk/", PUBLIC_APK_RELATIVE_PATH)
+        assertEquals("app_release.apk", PublicDownloadStorage.safePublicFilename(" app release.apk "))
+        assertEquals("download", PublicDownloadStorage.safePublicFilename("../"))
+    }
     @Test fun fixedPublicPathsNeverExposeDocumentIds() {
-        assertEquals("Download/anyrecording/backup", PUBLIC_BACKUP_DISPLAY_PATH)
-        assertEquals("Download/anyrecording/apk", PUBLIC_APK_DISPLAY_PATH)
-        assertFalse(PUBLIC_APK_DISPLAY_PATH.contains("primary:"))
-        assertFalse(PUBLIC_APK_DISPLAY_PATH.contains("document"))
+        assertEquals("Download/anyrecording/backup", com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH)
+        assertEquals("Download/anyrecording/apk", com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH)
+        assertFalse(com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH.contains("primary:"))
+        assertFalse(com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH.contains("document"))
     }
 
     @Test fun downloadSlotsFollowProductOrder() {

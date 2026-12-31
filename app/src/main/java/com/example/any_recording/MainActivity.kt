@@ -73,6 +73,9 @@ import com.example.any_recording.data.documentDisplayName
 import com.example.any_recording.data.createTreeDocumentUri
 import com.example.any_recording.data.ensureDefaultApkDirectory
 import com.example.any_recording.data.ensureDefaultPublicDirectories
+import com.example.any_recording.data.PublicDownloadStorage
+import com.example.any_recording.data.PUBLIC_APK_RELATIVE_PATH
+import com.example.any_recording.data.PUBLIC_BACKUP_RELATIVE_PATH
 import com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH
 import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
 import com.example.any_recording.ui.home.BillingScreen
@@ -221,14 +224,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     }
     val downloadState by versionDownloadManager.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val storage = remember(context) { PublicDownloadStorage(context) }
+    val publicStorageAvailable = remember(context) { storage.canCreatePending(".storage-check", "application/octet-stream", PUBLIC_BACKUP_RELATIVE_PATH) }
     var backupTreeUri by remember { mutableStateOf(storagePreferences.backupTreeUri()) }
     var apkTreeUri by remember { mutableStateOf(storagePreferences.apkTreeUri()) }
-    LaunchedEffect(Unit) {
-        val root = storagePreferences.rootTreeUri()
-        if (root != null) runCatching { withContext(Dispatchers.IO) { ensureDefaultPublicDirectories(context, root) } }
-            .onSuccess { directories -> storagePreferences.setRootTreeUri(directories.rootTreeUri); storagePreferences.setBackupTreeUri(directories.backupTreeUri); storagePreferences.setApkTreeUri(directories.apkTreeUri); backupTreeUri = directories.backupTreeUri; apkTreeUri = directories.apkTreeUri; versionDownloadManager.setApkTreeUri(directories.apkTreeUri) }
-            .onFailure { viewModel.reportError("无法访问 Download，请重新授权 Download") }
-    }
+    LaunchedEffect(Unit) { }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -267,11 +267,6 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     }
                 }
                 .onFailure { viewModel.reportError("无法授权 APK 保存目录，请重新选择") }
-        }
-    }
-    LaunchedEffect(storagePreferences.rootTreeUri()) {
-        if (storagePreferences.rootTreeUri() == null) {
-            treePicker.launch(null)
         }
     }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
@@ -586,7 +581,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 currentVersion = BuildConfig.VERSION_NAME,
                 onBack = { navController.popBackStack() },
                 downloadState = downloadState,
-                apkLocation = if (apkTreeUri == null) "目录不可用，请授权 Download" else PUBLIC_APK_DISPLAY_PATH,
+                apkLocation = if (publicStorageAvailable) PUBLIC_APK_DISPLAY_PATH else "公共目录不可用",
                 onChooseApkLocation = { apkTreePicker.launch(null) },
                 onOpenApkDirectory = { openPublicDirectory(context, apkTreeUri) },
                 onPause = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.pause() },
@@ -616,26 +611,31 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onCreateEncryptedBackup = { password, includeImages ->
                     pendingBackupPassword = password; pendingBackupIncludesImages = includeImages
                     val name = if (includeImages) "any-recording-backup-with-images.anyrec" else "any-recording-backup.anyrec"
-                    val tree = backupTreeUri
-                    if (tree == null) {
-                        viewModel.reportError("目录不可用，请授权 Download")
-                    } else runCatching {
-                        val uri = createTreeDocumentUri(context, tree, name, "application/octet-stream")
-                        context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray(), includeImages) } ?: error("目录不可写")
-                    }.onFailure { viewModel.reportError("备份目录不可写，请重新选择保存位置") }
+                    runCatching {
+                        val uri = storage.createPendingDownload(name, "application/octet-stream", PUBLIC_BACKUP_RELATIVE_PATH)
+                        try {
+                            storage.openOutputStream(uri).use { output -> viewModel.exportBackup(output, password.toCharArray(), includeImages) }
+                            storage.finish(uri)
+                        } catch (exception: Exception) {
+                            storage.delete(uri)
+                            throw exception
+                        }
+                    }.onFailure { viewModel.reportError("公共备份目录不可用，请使用备用导出") }
                     pendingBackupPassword = null; pendingBackupIncludesImages = false
                 },
                 onCreatePlainBackup = {
-                    val name = "any-recording-backup.json"
-                    val tree = backupTreeUri
-                    if (tree == null) {
-                        viewModel.reportError("目录不可用，请授权 Download")
-                    } else runCatching {
-                        val uri = createTreeDocumentUri(context, tree, name, "application/json")
-                        context.contentResolver.openOutputStream(uri)?.let(viewModel::exportPlainBackup) ?: error("目录不可写")
-                    }.onFailure { viewModel.reportError("备份目录不可写，请重新选择保存位置") }
+                    runCatching {
+                        val uri = storage.createPendingDownload("any-recording-backup.json", "application/json", PUBLIC_BACKUP_RELATIVE_PATH)
+                        try {
+                            storage.openOutputStream(uri).use(viewModel::exportPlainBackup)
+                            storage.finish(uri)
+                        } catch (exception: Exception) {
+                            storage.delete(uri)
+                            throw exception
+                        }
+                    }.onFailure { viewModel.reportError("公共备份目录不可用，请使用备用导出") }
                 },
-                backupLocation = if (backupTreeUri == null) "目录不可用，请授权 Download" else PUBLIC_BACKUP_DISPLAY_PATH,
+                backupLocation = if (publicStorageAvailable) PUBLIC_BACKUP_DISPLAY_PATH else "公共目录不可用",
                 onChooseBackupLocation = { treePicker.launch(null) },
                 onOpenBackup = { password ->
                     pendingBackupPassword = password

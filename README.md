@@ -1,12 +1,14 @@
 # 随手记
 
-当前版本：**v1.6.0**。本次最小修复重点完善了本机公共目录与版本下载流程。
+当前版本：**v1.6.0**。本次更新将公共备份与 APK 存储切换为 Android 10+ `MediaStore.Downloads`，默认无需启动 SAF 授权。
 
-### 本次功能变化（公共目录与版本下载）
+### 本次功能变化（MediaStore 公共存储与版本下载）
 
-- 固定使用 `Download/anyrecording/backup` 保存备份、`Download/anyrecording/apk` 保存 APK；应用启动时异步校验已授权的 Download 根目录，仅在目录不存在时创建 `anyrecording/backup` 和 `anyrecording/apk`，不会把不可用状态伪装成默认路径或静默退回应用私有目录。
-- 备份开始前、APK 下载开始前以及 APK 完成写入前都会再次校验 SAF 授权和固定目录；目录不可用时停止操作并提示重新授权 Download。
-- 版本更新页保持原有布局，将版本选择与下载操作置于 APK 保存位置之前；下载状态卡之后显示具体 APK 保存路径，保留打开目录入口，保存位置不可用时明确显示“目录不可用，请授权 Download”。
+- 备份固定写入 `Download/anyrecording/backup`，APK 固定写入 `Download/anyrecording/apk`，使用 pending 文件流式写入并在完成后发布；文件不随应用卸载删除。
+- 应用启动不再强制打开 DocumentsUI；SAF 仅作为用户主动选择的导入/备用路径，旧 SAF 下载记录仍可兼容恢复。
+- APK 下载开始前会检查公共目录是否可创建文件；下载过程仍支持暂停、继续、取消、断点和持久化恢复。
+- Android 9 及以下使用应用专属 external Downloads fallback，并明确显示为应用专用路径，不伪装成公共目录。
+- 所有备份仍保持本机处理；加密备份、图片备份和明文导出均使用公共 backup 路径。
 - 下载卡按 Downloading、Paused/Interrupted、Preparing、Completed、Failed 的固定操作顺序显示，并保留暂停/继续免确认、取消/重试/删除/安装确认策略；网络重试使用 Refresh 图标按钮。
 - 更新说明保持约 260dp 的内部滚动区域和滚动条；版本选择菜单最多显示 5 条单行版本项，小圆角控件与 Material 主题一致。
 - 新增/更新纯 JVM 覆盖目录不可用显示、固定逻辑路径、下载操作顺序和文件名路径安全；不伪造 Android SAF 的真实环境测试。

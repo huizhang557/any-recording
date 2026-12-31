@@ -11,8 +11,6 @@ private const val ROOT_TREE_URI = "root_tree_uri"
 private const val BACKUP_TREE_URI = "backup_tree_uri"
 private const val APK_TREE_URI = "apk_tree_uri"
 const val PUBLIC_STORAGE_LOGICAL_ROOT = "Download/anyrecording"
-const val PUBLIC_BACKUP_DISPLAY_PATH = "$PUBLIC_STORAGE_LOGICAL_ROOT/backup"
-const val PUBLIC_APK_DISPLAY_PATH = "$PUBLIC_STORAGE_LOGICAL_ROOT/apk"
 
 data class PublicStorageDirectories(
     val rootTreeUri: Uri,
