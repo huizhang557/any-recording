@@ -58,8 +58,12 @@ class ImagePersistenceManager(context: Context) {
         }
     }
 
-    internal fun copyFromInputForTest(input: InputStream, directory: File, extension: String = ".png"): String =
-        copyInputForTest(input, extension, directory)
+    /** Copies a trusted backup entry into private storage using the same bounded atomic writer. */
+    fun copyPrivateImage(input: InputStream, extension: String = ".img"): String {
+        val safeExtension = extension.trim().takeIf { it.matches(Regex("\\.[A-Za-z0-9]{1,8}")) } ?: ".img"
+        return input.use { copyInput(it, safeExtension, imageDirectory) }
+    }
+
 
     fun openInputStream(uriString: String): InputStream? {
         val fileName = parseOwnedFileName(uriString) ?: return null

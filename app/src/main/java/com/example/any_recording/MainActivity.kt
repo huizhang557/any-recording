@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -34,6 +35,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.any_recording.data.BackupImageContainerCodec
 import com.example.any_recording.data.BackupJsonCodec
 import com.example.any_recording.data.BackupSnapshot
 import com.example.any_recording.data.BrowserPreferences
@@ -65,13 +67,30 @@ import com.example.any_recording.ui.home.ReminderDiagnosticsScreen
 import com.example.any_recording.ui.home.SettingsScreen
 import com.example.any_recording.ui.home.TodoScreen
 import com.example.any_recording.ui.home.UpdateDetailsScreen
+import com.example.any_recording.ui.home.VersionUpdateHistoryScreen
+import com.example.any_recording.data.StoragePreferences
+import com.example.any_recording.data.documentDisplayName
+import com.example.any_recording.data.createTreeDocumentUri
+import com.example.any_recording.data.ensureDefaultApkDirectory
+import com.example.any_recording.data.ensureDefaultPublicDirectories
+import com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH
+import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
 import com.example.any_recording.ui.home.BillingScreen
 import com.example.any_recording.ui.record.EditScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.any_recording.data.AppNoteQrCodec
 import com.example.any_recording.data.AppNoteQrPayload
 import com.example.any_recording.data.VersionCheckState
 import com.example.any_recording.data.VersionCheckViewModel
 import com.example.any_recording.ui.theme.AnyrecordingTheme
+
+private fun openPublicDirectory(context: android.content.Context, treeUri: Uri?) {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    treeUri?.let { intent.putExtra("android.provider.extra.INITIAL_URI", it) }
+    context.startActivity(intent)
+}
 
 private const val IMAGE_URIS_KEY = "imageUris"
 
@@ -89,6 +108,25 @@ class MainActivity : ComponentActivity() {
             action = intent?.action,
             recordId = intent?.getLongExtra(EXTRA_RECORD_ID, 0L) ?: 0L
         )
+
+        fun installUpdateIntent(context: android.content.Context, file: java.io.File, version: String): Intent =
+            installUpdateIntent(context, Uri.fromFile(file).toString(), version, true)
+
+        fun installUpdateIntent(context: android.content.Context, uri: Uri, version: String): Intent =
+            installUpdateIntent(context, uri.toString(), version, false)
+
+        private fun installUpdateIntent(context: android.content.Context, value: String, version: String, isFile: Boolean): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = ACTION_INSTALL_UPDATE
+                if (isFile) putExtra(EXTRA_UPDATE_FILE, value) else putExtra(EXTRA_UPDATE_URI, value)
+                putExtra(EXTRA_UPDATE_VERSION, version)
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
+        const val ACTION_INSTALL_UPDATE = "com.example.any_recording.action.INSTALL_UPDATE"
+        const val EXTRA_UPDATE_FILE = "update_file"
+        const val EXTRA_UPDATE_URI = "update_uri"
+        const val EXTRA_UPDATE_VERSION = "update_version"
     }
 
     private var openRecordId by mutableLongStateOf(0L)
@@ -98,12 +136,20 @@ class MainActivity : ComponentActivity() {
         openRecordId = openRecordId(intent) ?: 0L
         enableEdgeToEdge()
         setContent { ThemedRecordApp(notificationRecordId = openRecordId.takeIf { it != 0L }) }
+        if (intent.action == ACTION_INSTALL_UPDATE) {
+            intent.getStringExtra(EXTRA_UPDATE_URI)?.let { uri -> runCatching { (application as AnyRecordingApplication).versionDownloadManager.install(Uri.parse(uri)) } }
+                ?: intent.getStringExtra(EXTRA_UPDATE_FILE)?.let { path -> runCatching { (application as AnyRecordingApplication).versionDownloadManager.install(java.io.File(path)) } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         openRecordId = openRecordId(intent) ?: 0L
+        if (intent.action == ACTION_INSTALL_UPDATE) {
+            intent.getStringExtra(EXTRA_UPDATE_URI)?.let { uri -> runCatching { (application as AnyRecordingApplication).versionDownloadManager.install(Uri.parse(uri)) } }
+                ?: intent.getStringExtra(EXTRA_UPDATE_FILE)?.let { path -> runCatching { (application as AnyRecordingApplication).versionDownloadManager.install(java.io.File(path)) } }
+        }
     }
 }
 
@@ -121,6 +167,7 @@ private fun ThemedRecordApp(viewModel: RecordViewModel = viewModel(), notificati
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Long? = null) {
     val versionCheckViewModel: VersionCheckViewModel = viewModel()
@@ -167,7 +214,69 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var pendingEncryptedImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var encryptedImportPassword by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
+    var pendingBackupIncludesImages by remember { mutableStateOf(false) }
+    val storagePreferences = remember(context) { StoragePreferences(context) }
+    val versionDownloadManager = remember(context) {
+        (context.applicationContext as AnyRecordingApplication).versionDownloadManager
+    }
+    val downloadState by versionDownloadManager.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var backupTreeUri by remember { mutableStateOf(storagePreferences.backupTreeUri()) }
+    var apkTreeUri by remember { mutableStateOf(storagePreferences.apkTreeUri()) }
+    LaunchedEffect(Unit) {
+        val root = storagePreferences.rootTreeUri()
+        if (root != null) runCatching { withContext(Dispatchers.IO) { ensureDefaultPublicDirectories(context, root) } }
+            .onSuccess { directories -> storagePreferences.setRootTreeUri(directories.rootTreeUri); storagePreferences.setBackupTreeUri(directories.backupTreeUri); storagePreferences.setApkTreeUri(directories.apkTreeUri); backupTreeUri = directories.backupTreeUri; apkTreeUri = directories.apkTreeUri; versionDownloadManager.setApkTreeUri(directories.apkTreeUri) }
+            .onFailure { viewModel.reportError("无法访问 Download，请重新授权 Download") }
+    }
+    val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                .onSuccess {
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { ensureDefaultPublicDirectories(context, uri) } }
+                            .onSuccess { directories ->
+                                storagePreferences.setRootTreeUri(directories.rootTreeUri)
+                                storagePreferences.setBackupTreeUri(directories.backupTreeUri)
+                                storagePreferences.setApkTreeUri(directories.apkTreeUri)
+                                backupTreeUri = directories.backupTreeUri
+                                apkTreeUri = directories.apkTreeUri
+                                versionDownloadManager.setApkTreeUri(directories.apkTreeUri)
+                            }
+                            .onFailure { viewModel.reportError("无法创建 Download/anyrecording/backup，请重新选择保存位置") }
+                    }
+                }
+                .onFailure { viewModel.reportError("无法授权备份保存目录，请重新选择") }
+        }
+    }
+    val apkTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                .onSuccess {
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { ensureDefaultPublicDirectories(context, uri) } }
+                            .onSuccess { directories ->
+                                storagePreferences.setRootTreeUri(directories.rootTreeUri)
+                                storagePreferences.setBackupTreeUri(directories.backupTreeUri)
+                                storagePreferences.setApkTreeUri(directories.apkTreeUri)
+                                backupTreeUri = directories.backupTreeUri
+                                apkTreeUri = directories.apkTreeUri
+                                versionDownloadManager.setApkTreeUri(directories.apkTreeUri)
+                            }
+                            .onFailure { viewModel.reportError("无法创建 Download/anyrecording/apk，请重新选择保存位置") }
+                    }
+                }
+                .onFailure { viewModel.reportError("无法授权 APK 保存目录，请重新选择") }
+        }
+    }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
+    var backupRestorePlan by remember { mutableStateOf<BackupImageContainerCodec.RestorePlan?>(null) }
+    var pendingMarkdownZipPreview by remember { mutableStateOf<com.example.any_recording.data.MarkdownZipImportPreview?>(null) }
+    val markdownZipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        context.contentResolver.openInputStream(uri)?.let { input -> viewModel.parseMarkdownZip(input) { pendingMarkdownZipPreview = it } }
+            ?: viewModel.reportError("无法读取 Markdown ZIP")
+    }
     var qrImportPayload by remember { mutableStateOf<AppNoteQrPayload?>(null) }
     var billQrImportPayload by remember { mutableStateOf<com.example.any_recording.data.AppBillQrPayload?>(null) }
     var billBundleQrImportPayload by remember { mutableStateOf<com.example.any_recording.data.BillBundleQrPayload?>(null) }
@@ -175,8 +284,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var billBundleQrContent by remember { mutableStateOf<Pair<String, com.example.any_recording.data.BillBundleQrPayload>?>(null) }
     val encryptedBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val password = pendingBackupPassword
-        if (uri != null && password != null) context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray()) }
-        pendingBackupPassword = null
+        if (uri != null && password != null) context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray(), pendingBackupIncludesImages) }
+        pendingBackupPassword = null; pendingBackupIncludesImages = false
     }
     val plainBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let { selectedUri -> context.contentResolver.openOutputStream(selectedUri)?.let(viewModel::exportPlainBackup) }
@@ -190,7 +299,15 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         pendingEncryptedImportBytes = bytes
                         encryptedImportPassword = ""
                     } else {
-                        runCatching { BackupJsonCodec.decode(EncryptedBackupCodec.read(bytes.inputStream(), pendingBackupPassword!!.toCharArray())) }
+                        runCatching {
+                            val decrypted = EncryptedBackupCodec.read(bytes.inputStream(), pendingBackupPassword!!.toCharArray())
+                            if (BackupImageContainerCodec.hasImageContainer(decrypted)) {
+                                BackupImageContainerCodec.read(decrypted).also { backupRestorePlan = it }.snapshot
+                            } else {
+                                backupRestorePlan = null
+                                BackupJsonCodec.decode(decrypted)
+                            }
+                        }
                             .onSuccess { backupPreview = it }
                             .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
                     }
@@ -275,9 +392,12 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
         )
     }
-    (operationState as? RecordOperationState.Error)?.let { error ->
-        AlertDialog(onDismissRequest = viewModel::clearOperationError, text = { Text(error.message) }, confirmButton = { TextButton(onClick = viewModel::clearOperationError) { Text("确定") } })
+    pendingMarkdownZipPreview?.let { preview ->
+        com.example.any_recording.ui.home.MarkdownZipImportPreviewScreen(preview, onBack = { pendingMarkdownZipPreview = null }) {
+            viewModel.importMarkdownZip(preview) { pendingMarkdownZipPreview = null; navController.navigateToTopLevel("home") }
+        }
     }
+
 
     pendingEncryptedImportBytes?.let { encryptedBytes ->
         val passwordFocusRequester = remember { FocusRequester() }
@@ -294,7 +414,15 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 TextButton(
                     enabled = encryptedImportPassword.length >= 8,
                     onClick = {
-                        runCatching { BackupJsonCodec.decode(EncryptedBackupCodec.read(encryptedBytes.inputStream(), encryptedImportPassword.toCharArray())) }
+                        runCatching {
+                        val decrypted = EncryptedBackupCodec.read(encryptedBytes.inputStream(), encryptedImportPassword.toCharArray())
+                        if (BackupImageContainerCodec.hasImageContainer(decrypted)) {
+                            BackupImageContainerCodec.read(decrypted).also { backupRestorePlan = it; backupPreview = it.snapshot }.snapshot
+                        } else {
+                            backupRestorePlan = null
+                            BackupJsonCodec.decode(decrypted)
+                        }
+                    }
                             .onSuccess { backupPreview = it; pendingEncryptedImportBytes = null }
                             .onFailure { viewModel.reportError(it.message ?: "无法读取备份") }
                     }
@@ -322,6 +450,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     }
                 },
                 appearanceSettings = appearanceSettings,
+                onImport = { markdownZipImport.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                 onScan = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) navController.navigate("scanner")
                     else cameraPermission.launch(Manifest.permission.CAMERA)
@@ -342,6 +471,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     }
                 },
                 appearanceSettings = appearanceSettings,
+                onImport = { markdownZipImport.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                 onScan = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) navController.navigate("scanner")
                     else cameraPermission.launch(Manifest.permission.CAMERA)
@@ -396,6 +526,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onFolders = { navController.navigate("folders") },
                 onBackup = { navController.navigate("backup") },
                 onAbout = { navController.navigate("about") },
+                onVersionUpdates = { navController.navigate("version-updates") },
                 onOpenReminderDiagnostics = { navController.navigate("reminder-diagnostics") },
                 folderSwipeDirection = appearanceSettings.folderSwipeDirection,
                 onFolderSwipeDirectionChange = appearancePreferences::updateFolderSwipeDirection,
@@ -445,6 +576,24 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             val release = (versionCheckState as? VersionCheckState.Available)?.release
             if (release != null) UpdateDetailsScreen(release, BuildConfig.VERSION_NAME) { navController.popBackStack() }
         }
+        composable("version-updates") {
+            VersionUpdateHistoryScreen(
+                currentVersion = BuildConfig.VERSION_NAME,
+                onBack = { navController.popBackStack() },
+                downloadState = downloadState,
+                apkLocation = if (apkTreeUri == null) "目录不可用，请授权 Download" else PUBLIC_APK_DISPLAY_PATH,
+                onChooseApkLocation = { apkTreePicker.launch(null) },
+                onOpenApkDirectory = { openPublicDirectory(context, apkTreeUri) },
+                onPause = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.pause() },
+                onResume = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.resume() },
+                onCancel = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.cancel() },
+                onCleanup = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.cleanupTask() },
+                onDismissMessage = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.dismissMessage() },
+                onDelete = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.deleteCompleted() },
+                onDownload = { release, isRollback -> (context.applicationContext as AnyRecordingApplication).versionDownloadManager.start(release, isRollback) },
+                onInstall = { completed -> completed.contentUri?.let { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.install(it) } ?: completed.file?.let { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.install(it) } }
+            )
+        }
         composable("about") {
             AboutScreen(
                 onBack = { navController.popBackStack() },
@@ -459,16 +608,41 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         composable("backup") {
             BackupScreen(
                 preview = backupPreview,
-                onCreateEncryptedBackup = { password ->
-                    pendingBackupPassword = password
-                    encryptedBackupExport.launch("any-recording-backup.anyrec")
+                onCreateEncryptedBackup = { password, includeImages ->
+                    pendingBackupPassword = password; pendingBackupIncludesImages = includeImages
+                    val name = if (includeImages) "any-recording-backup-with-images.anyrec" else "any-recording-backup.anyrec"
+                    val tree = backupTreeUri
+                    if (tree == null) {
+                        viewModel.reportError("目录不可用，请授权 Download")
+                    } else runCatching {
+                        val uri = createTreeDocumentUri(context, tree, name, "application/octet-stream")
+                        context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray(), includeImages) } ?: error("目录不可写")
+                    }.onFailure { viewModel.reportError("备份目录不可写，请重新选择保存位置") }
+                    pendingBackupPassword = null; pendingBackupIncludesImages = false
                 },
-                onCreatePlainBackup = { plainBackupExport.launch("any-recording-backup.json") },
+                onCreatePlainBackup = {
+                    val name = "any-recording-backup.json"
+                    val tree = backupTreeUri
+                    if (tree == null) {
+                        viewModel.reportError("目录不可用，请授权 Download")
+                    } else runCatching {
+                        val uri = createTreeDocumentUri(context, tree, name, "application/json")
+                        context.contentResolver.openOutputStream(uri)?.let(viewModel::exportPlainBackup) ?: error("目录不可写")
+                    }.onFailure { viewModel.reportError("备份目录不可写，请重新选择保存位置") }
+                },
+                backupLocation = if (backupTreeUri == null) "目录不可用，请授权 Download" else PUBLIC_BACKUP_DISPLAY_PATH,
+                onChooseBackupLocation = { treePicker.launch(null) },
                 onOpenBackup = { password ->
                     pendingBackupPassword = password
                     backupImport.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
                 },
-                onImport = { mode -> backupPreview?.let { snapshot -> viewModel.importBackup(snapshot, mode) { backupPreview = null; navController.popBackStack() } } },
+                onImport = { mode ->
+                    backupRestorePlan?.let { plan ->
+                        viewModel.importBackup(plan, mode) { backupPreview = null; backupRestorePlan = null; navController.popBackStack() }
+                    } ?: backupPreview?.let { snapshot ->
+                        viewModel.importBackup(snapshot, mode) { backupPreview = null; navController.popBackStack() }
+                    }
+                },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -608,7 +782,8 @@ private fun HomeRoute(
     onRecordUnlockRequest: (Record) -> Unit,
     onFolderUnlockRequest: (Folder) -> Unit,
     appearanceSettings: com.example.any_recording.data.RecordAppearanceSettings,
-    onScan: () -> Unit
+    onScan: () -> Unit,
+    onImport: () -> Unit
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("home_preferences", android.content.Context.MODE_PRIVATE) }
@@ -630,6 +805,7 @@ private fun HomeRoute(
         onNavigateToFavorites = { navController.navigateToTopLevel("favorites") }, onNavigateToTodo = { navController.navigateToTopLevel("todo") },
         onNavigateToBilling = { navController.navigateToTopLevel("billing") },
         onNavigateToSettings = { navController.navigateToTopLevel("settings") },
+        onImport = onImport,
         onScan = onScan,
         browserEnabled = browserEnabled,
         onNavigateToBrowser = { navController.navigateToTopLevel("browser") },

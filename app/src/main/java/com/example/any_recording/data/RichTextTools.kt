@@ -119,13 +119,13 @@ object RichTextInterchangeCodec {
     private fun escape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
 
-/** Builds a safe text-only Markdown representation for sharing one note. */
 object NoteMarkdownCodec {
     fun encode(
         record: Record,
         fields: List<RecordField>,
         imageUris: List<String>,
         folderName: String? = null,
+        imageReferences: List<String?>? = null,
     ): String {
         val document = RichTextJsonCodec.decodeOrPlainText(record.richTextJson, record.note)
         val output = mutableListOf<String>()
@@ -140,7 +140,11 @@ object NoteMarkdownCodec {
             .filterNot { it.startsWith("![") }
             .joinToString("\n") { escape(it) }
         if (text.isNotBlank()) output += text
-        imageUris.forEachIndexed { index, _ -> output += "[图片 ${index + 1}：图片文件未包含在本次文本分享中]" }
+        imageUris.forEachIndexed { index, _ ->
+            val reference = imageReferences?.getOrNull(index)
+            output += reference?.let { "![图片 ${index + 1}](${escapeLink(it)})" }
+                ?: "[图片 ${index + 1}：图片文件未包含在本次文本分享中]"
+        }
         if (fields.isNotEmpty()) {
             output += ""
             output += "## 自定义字段"
@@ -153,4 +157,5 @@ object NoteMarkdownCodec {
     }
 
     private fun escape(value: String): String = value.replace(Regex("([\\\\`*_{}\\[\\]()#+.!|<>~-])"), "\\\\$1")
+    private fun escapeLink(value: String): String = value.replace("\\", "%5C").replace(" ", "%20").replace(")", "%29").replace("(", "%28")
 }

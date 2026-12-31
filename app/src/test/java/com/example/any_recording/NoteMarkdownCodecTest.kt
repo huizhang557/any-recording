@@ -22,6 +22,13 @@ class NoteMarkdownCodecTest {
         assertFalse(markdown.contains("file:///"))
     }
 
+    @Test fun markdownZipReferencesUseRelativePathsWithoutUris() {
+        val markdown = NoteMarkdownCodec.encode(Record(title = "图片便签"), emptyList(), listOf("app-image://private/abc.png"), imageReferences = listOf("images/image-1.png"))
+        assertTrue(markdown.contains("![图片 1](images/image-1.png)"))
+        assertFalse(markdown.contains("app-image://"))
+        assertFalse(markdown.contains("content://"))
+        assertFalse(markdown.contains("file://"))
+    }
     @Test fun markdownEscapesTitleBodyAndCustomFields() {
         val record = Record(title = "# 标题 *", note = "正文 [链接] _强调_")
         val fields = listOf(RecordField(recordId = 0, fieldKey = "字段*", fieldValue = "值 [x]"))

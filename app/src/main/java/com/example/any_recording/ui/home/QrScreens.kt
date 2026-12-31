@@ -159,6 +159,23 @@ fun BillBundleQrShareDialog(encoded: String, payload: com.example.any_recording.
     AlertDialog(onDismissRequest = onDismiss, title = { Text("账单集合二维码") }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { bitmap.getOrNull()?.let { Image(it.asImageBitmap(), "账单集合二维码", Modifier.size(280.dp)) }; Text("${payload.periodLabel} · ${payload.bills.size} 条"); Text("收入 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.incomeMinor)}，支出 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.expenseMinor)}，净额 ${com.example.any_recording.data.BillingCalculator.formatAmount(totals.netMinor)}"); Text(bitmap.exceptionOrNull()?.message ?: "每台设备最多成功导入 ${payload.maxImports} 次；二维码内容过长时无法生成单码。", style = MaterialTheme.typography.bodySmall, color = bitmap.exceptionOrNull()?.let { MaterialTheme.colorScheme.error } ?: MaterialTheme.colorScheme.onSurfaceVariant) } }, confirmButton = { TextButton(onDismiss) { Text("关闭") } })
 }
 
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MarkdownZipImportPreviewScreen(preview: com.example.any_recording.data.MarkdownZipImportPreview, onBack: () -> Unit, onImport: () -> Unit) {
+    Scaffold(topBar = { TopAppBar(title = { Text("Markdown ZIP 导入预览") }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "取消导入") } }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(preview.title.ifBlank { "无标题便签" }, style = MaterialTheme.typography.titleLarge)
+                Text(preview.summary.ifBlank { "（无正文）" })
+                Text("图片：${preview.images.size} 张，共 ${preview.totalImageBytes / 1024} KB")
+            } }
+            Text("文件已完整校验，确认后才会复制图片并创建新便签。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("确认导入") }
+        }
+    }
+}
+
 private fun generateQrBitmap(content: String, size: Int): Bitmap {
     require(content.length <= 8_000) { "便签内容过长，无法使用单个二维码分享" }
     val matrix: BitMatrix = MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, size, size)

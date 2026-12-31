@@ -73,6 +73,34 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun parseMarkdownZip(input: java.io.InputStream, onSuccess: (com.example.any_recording.data.MarkdownZipImportPreview) -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try { onSuccess(com.example.any_recording.data.MarkdownZipImporter().read(input)) }
+            catch (exception: Exception) { reportError(exception.message ?: "Markdown ZIP 解析失败") }
+            finally { runCatching { input.close() } }
+        }
+    }
+
+    fun importMarkdownZip(preview: com.example.any_recording.data.MarkdownZipImportPreview, onSuccess: (Long) -> Unit) = runOperation {
+        val createdUris = mutableListOf<String>()
+        try {
+            val uris = preview.images.map { image ->
+                imageStorage.copyPrivateImage(image.bytes.inputStream(), ".${image.entryName.substringAfterLast('.').lowercase()}").also(createdUris::add)
+            }
+            val document = com.example.any_recording.data.RichTextJsonCodec.decodeOrPlainText(preview.richTextJson, preview.note)
+            val importedDocument = com.example.any_recording.data.RichTextImages.appendLegacyAttachments(document, uris)
+            val record = repository.save(
+                Record(id = 0, title = preview.title, note = importedDocument.plainText(), richTextJson = com.example.any_recording.data.RichTextJsonCodec.encode(importedDocument)),
+                imageUris = uris
+            )
+            ReminderScheduler.sync(getApplication(), record)
+            onSuccess(record.id)
+        } catch (exception: Exception) {
+            createdUris.forEach(imageStorage::delete)
+            throw exception
+        }
+    }
+
     fun updateFilter(transform: (RecordFilter) -> RecordFilter) { filter.value = transform(filter.value) }
 
     fun save(record: Record, fields: List<RecordField>? = null, imageUris: List<String>? = null, onSuccess: ((Record) -> Unit)? = null) = runOperation {
@@ -169,8 +197,12 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun isFolderUnlocked(folder: Folder) = !folder.locked || unlocks.isFolderUnlocked(folder.id)
     fun isRecordAccessible(record: Record): Boolean = isRecordUnlocked(record) && (record.folderId?.let { id -> folders.value.firstOrNull { it.id == id }?.let(::isFolderUnlocked) } ?: true)
     fun exportPlainBackup(output: java.io.OutputStream, onSuccess: (() -> Unit)? = null) = runOperation { output.use { it.write(com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot())) }; onSuccess?.invoke() }
-    fun exportBackup(output: java.io.OutputStream, password: CharArray, onSuccess: (() -> Unit)? = null) = runOperation {
-        com.example.any_recording.data.EncryptedBackupCodec.write(output, com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot()), password)
+    fun exportBackup(output: java.io.OutputStream, password: CharArray, includeImages: Boolean = false, onSuccess: (() -> Unit)? = null) = runOperation {
+        if (includeImages) {
+            com.example.any_recording.data.BackupImageContainerCodec.writeEncrypted(output, repository.snapshot(), imageStorage, password)
+        } else {
+            com.example.any_recording.data.EncryptedBackupCodec.write(output, com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot()), password)
+        }
         onSuccess?.invoke()
     }
     suspend fun backupSnapshot(): BackupSnapshot = repository.snapshot()
@@ -179,6 +211,25 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
         imported.forEach { ReminderScheduler.sync(getApplication(), it) }
         onSuccess?.invoke()
     }
+    fun importBackup(plan: com.example.any_recording.data.BackupImageContainerCodec.RestorePlan, mode: BackupImportMode, onSuccess: (() -> Unit)? = null) = runOperation {
+        val createdUris = mutableListOf<String>()
+        try {
+            val uriByEntry = plan.imageEntries.mapValues { (entry, bytes) ->
+                val extension = entry.substringAfterLast('.', "img").let { ".${it}" }
+                imageStorage.copyPrivateImage(bytes.inputStream(), extension).also(createdUris::add)
+            }
+            val importedSnapshot = com.example.any_recording.data.BackupImageContainerCodec.remapSnapshot(plan, uriByEntry)
+            val imported = repository.import(importedSnapshot, mode)
+            imported.forEach { ReminderScheduler.sync(getApplication(), it) }
+            imageStorage.cleanupUnreferencedImages(repository.snapshot().records.flatMap { it.imageUris }.toSet())
+            onSuccess?.invoke()
+        } catch (exception: Exception) {
+            createdUris.forEach(imageStorage::delete)
+            throw exception
+        }
+    }
+
+
     fun importQr(payload: com.example.any_recording.data.AppNoteQrPayload, onSuccess: (Long) -> Unit) = runOperation {
         val imported = repository.importQr(payload)
         ReminderScheduler.sync(getApplication(), imported)

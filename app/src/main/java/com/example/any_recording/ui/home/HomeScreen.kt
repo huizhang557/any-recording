@@ -49,7 +49,9 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material.icons.filled.Timer
 
 
@@ -129,7 +131,7 @@ fun HomeScreen(
     onFolderUnlockRequest: (Folder) -> Unit = {},
     onNavigateToNotes: () -> Unit, onNavigateToFavorites: () -> Unit,
     onNavigateToTodo: () -> Unit, onNavigateToBilling: () -> Unit,
-    onNavigateToSettings: () -> Unit = {}, onScan: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {}, onImport: () -> Unit = {}, onScan: () -> Unit = {},
     browserEnabled: Boolean = false, onNavigateToBrowser: () -> Unit = {},
     gridMode: Boolean = false, onGridModeChange: (Boolean) -> Unit = {},
     onBatchDelete: (List<Record>) -> Unit = {},
@@ -141,6 +143,7 @@ fun HomeScreen(
 ) {
     var searchVisible by remember(isFavoritesScreen) { mutableStateOf(filter.query.isNotBlank()) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var importSheetVisible by remember { mutableStateOf(false) }
     var sortExpanded by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
@@ -163,6 +166,15 @@ fun HomeScreen(
         dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmBatchDelete = false }) { Text("取消") } }
     )
 
+    if (importSheetVisible) ModalBottomSheet(onDismissRequest = { importSheetVisible = false }) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("便签导入", style = MaterialTheme.typography.titleLarge)
+            DropdownMenuItem(text = { Column { Text("二维码导入"); Text("扫描随手记二维码并预览确认", style = MaterialTheme.typography.bodySmall) } }, leadingIcon = { Icon(Icons.Default.QrCodeScanner, "二维码导入") }, onClick = { importSheetVisible = false; onScan() })
+            DropdownMenuItem(text = { Column { Text("Markdown ZIP 导入"); Text("选择单条便签 ZIP，校验后预览确认", style = MaterialTheme.typography.bodySmall) } }, leadingIcon = { Icon(Icons.Default.FileUpload, "Markdown ZIP 导入") }, onClick = { importSheetVisible = false; onImport() })
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (selectionMode) "已选 ${selected.size} 项" else title) },
             navigationIcon = {
@@ -175,7 +187,8 @@ fun HomeScreen(
                     ) {
                         DropdownMenuItem(text = { Text("批量删除") }, leadingIcon = { Icon(Icons.Default.Delete, null) }, onClick = { menuExpanded = false; selectionMode = true; selected.clear() })
                         DropdownMenuItem(text = { Text("排序方式") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) }, onClick = { menuExpanded = false; sortExpanded = true })
-                        DropdownMenuItem(text = { Text("扫一扫") }, leadingIcon = { Icon(Icons.Default.QrCodeScanner, null) }, onClick = { menuExpanded = false; onScan() })
+                        DropdownMenuItem(text = { Text("便签导入") }, leadingIcon = { Icon(Icons.Default.FileUpload, null) }, onClick = { menuExpanded = false; importSheetVisible = true })
+
                         DropdownMenuItem(text = { Text("设置") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = { menuExpanded = false; onNavigateToSettings() })
                     }
                     DropdownMenu(

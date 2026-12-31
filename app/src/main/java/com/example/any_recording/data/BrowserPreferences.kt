@@ -43,7 +43,7 @@ class BrowserPreferences(context: Context) {
     }.distinctUntilChanged()
 
     companion object {
-        const val DEFAULT_URL = "https://www.example.com"
+        const val DEFAULT_URL = "https://app.litehub.top"
         private const val PREFERENCES_NAME = "browser_preferences"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_URL = "url"

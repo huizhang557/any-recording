@@ -38,16 +38,19 @@ private enum class BackupExportMode { ENCRYPTED, PLAIN_JSON }
 @Composable
 fun BackupScreen(
     preview: BackupSnapshot?,
-    onCreateEncryptedBackup: (String) -> Unit,
+    onCreateEncryptedBackup: (String, Boolean) -> Unit,
     onCreatePlainBackup: () -> Unit,
     onOpenBackup: (String?) -> Unit,
     onImport: (BackupImportMode) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    backupLocation: String = "未设置",
+    onChooseBackupLocation: () -> Unit = {}
 ) {
     var exportMode by rememberSaveable { mutableStateOf(BackupExportMode.ENCRYPTED) }
     var exportPassword by rememberSaveable { mutableStateOf("") }
     var exportConfirm by rememberSaveable { mutableStateOf("") }
     var importPassword by rememberSaveable { mutableStateOf("") }
+    var includeImages by rememberSaveable { mutableStateOf(false) }
     var importMode by rememberSaveable { mutableStateOf<BackupImportMode?>(null) }
     Scaffold(
         topBar = {
@@ -61,7 +64,9 @@ fun BackupScreen(
             Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("导出的图片仅包含 URI 元数据，不会打包图片文件；导入到其他设备后图片可能不可用。")
+            Text("备份保存位置：$backupLocation")
+            OutlinedButton(onClick = onChooseBackupLocation, modifier = Modifier.fillMaxWidth()) { Text("选择备份保存位置") }
+            Text(if (includeImages) "将包含应用私有目录中的图片。恢复时只恢复备份容器内明确携带的图片，不会自动恢复外部 content/file URI。" else "不包含图片文件，仅保留图片 URI 元数据；外部图片不会自动恢复。")
             Text("导出备份")
             ExportModeOption(
                 selected = exportMode == BackupExportMode.ENCRYPTED,
@@ -75,12 +80,14 @@ fun BackupScreen(
                 description = "保存为 .json 文件，任何能读取该文件的人都可查看内容。",
                 onClick = { exportMode = BackupExportMode.PLAIN_JSON }
             )
+            androidx.compose.material3.Switch(checked = includeImages, onCheckedChange = { includeImages = it })
+            Text("包含图片文件（备份体积会增大）")
             if (exportMode == BackupExportMode.ENCRYPTED) {
                 PasswordField("设置备份密码（至少 8 位）", exportPassword) { exportPassword = it }
                 PasswordField("确认备份密码", exportConfirm) { exportConfirm = it }
                 Button(
                     enabled = exportPassword.length >= 8 && exportPassword == exportConfirm,
-                    onClick = { onCreateEncryptedBackup(exportPassword) }
+                    onClick = { onCreateEncryptedBackup(exportPassword, includeImages) }
                 ) { Text("选择位置并导出") }
             } else {
                 Button(onClick = onCreatePlainBackup) { Text("选择位置并导出 JSON") }
@@ -93,7 +100,7 @@ fun BackupScreen(
             preview?.let { snapshot ->
                 val summary = snapshot.summary
                 Text("已读取：${summary.recordCount} 条记录、${summary.folderCount} 个文件夹、${summary.fieldCount} 个自定义字段、${summary.billCount} 条账单、${summary.categoryCount} 个账单分类。")
-                if (summary.imageUriCount > 0) Text("共包含 ${summary.imageUriCount} 个图片 URI 元数据。")
+                if (summary.imageUriCount > 0) Text("共包含 ${summary.imageUriCount} 个图片引用；图片备份仅恢复容器内图片。")
                 Button(onClick = { importMode = BackupImportMode.MERGE }) { Text("合并恢复") }
                 Button(onClick = { importMode = BackupImportMode.REPLACE }) { Text("替换本地数据") }
             }

@@ -139,7 +139,7 @@ object EncryptedBackupCodec {
     private const val IV_SIZE = 12
     private const val KEY_BITS = 256
     private const val ITERATIONS = 210_000
-    private const val MAX_CIPHERTEXT_BYTES = 32 * 1024 * 1024
+    private const val MAX_CIPHERTEXT_BYTES = 120 * 1024 * 1024
 
     /** Returns true only for the versioned encrypted backup envelope. */
     fun hasMagic(bytes: ByteArray): Boolean = bytes.size >= magic.size &&

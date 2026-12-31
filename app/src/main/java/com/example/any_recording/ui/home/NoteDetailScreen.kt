@@ -3,6 +3,8 @@ package com.example.any_recording.ui.home
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
+import com.example.any_recording.data.NoteMarkdownZipExporter
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
@@ -106,11 +108,29 @@ fun NoteDetailScreen(record: Record, fields: List<RecordField>, imageUris: List<
                         DropdownMenu(expanded = shareMenuExpanded, onDismissRequest = { shareMenuExpanded = false }) {
                             DropdownMenuItem(text = { Text("二维码分享") }, onClick = { shareMenuExpanded = false; shareWarning = true })
                             DropdownMenuItem(text = { Text("Markdown 分享") }, onClick = {
-                                shareMenuExpanded = false
+                            shareMenuExpanded = false
+                            if (imageUris.isEmpty()) {
                                 val markdown = NoteMarkdownCodec.encode(record, fields, imageUris, folderName)
                                 val intent = Intent(Intent.ACTION_SEND).apply { type = "text/markdown"; putExtra(Intent.EXTRA_TEXT, markdown); putExtra(Intent.EXTRA_TITLE, record.title.ifBlank { "便签" }) }
                                 runCatching { context.startActivity(Intent.createChooser(intent, "分享 Markdown")) }
                                     .onFailure { error -> coroutineScope.launch { snackbarHostState.showSnackbar(if (error is ActivityNotFoundException) "没有可用的分享应用" else "无法分享 Markdown") } }
+                            } else {
+                                coroutineScope.launch {
+                                    runCatching {
+                                        val zip = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            NoteMarkdownZipExporter(context).export(record, fields, imageUris, folderName)
+                                        }
+                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/zip"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_TITLE, record.title.ifBlank { "便签" })
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "分享 Markdown ZIP"))
+                                    }.onFailure { error -> snackbarHostState.showSnackbar(error.message ?: if (error is ActivityNotFoundException) "没有可用的分享应用" else "无法分享 Markdown ZIP") }
+                                }
+                            }
                             })
                         }
                     }

@@ -1,0 +1,5 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="markdown_exports" path="markdown-export/" />
+    <cache-path name="update_downloads_cache" path="update-download/" />
+    <external-files-path name="update_downloads" path="Download/update-download/" />
+</paths>

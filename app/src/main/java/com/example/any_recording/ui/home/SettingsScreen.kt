@@ -1,7 +1,8 @@
 package com.example.any_recording.ui.home
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onFolders: () -> Unit,
     onBackup: () -> Unit,
     onAbout: () -> Unit,
+    onVersionUpdates: () -> Unit,
     onOpenReminderDiagnostics: () -> Unit,
     folderSwipeDirection: FolderSwipeDirection = FolderSwipeDirection.LEFT_TO_NEXT,
     onFolderSwipeDirectionChange: (FolderSwipeDirection) -> Unit = {},
@@ -156,7 +158,7 @@ fun SettingsScreen(
                     QrImportLimitCard(qrDefaultMaxImports, onQrDefaultMaxImportsChange)
                     SettingsSectionTitle("应用信息")
                     VersionCheckCard(versionCheckState, onRetryVersionCheck, onOpenUpdateDetails)
-                    SettingsInformationCard(onAbout = onAbout)
+                    SettingsInformationCard(onAbout = onAbout, onVersionUpdates = onVersionUpdates)
                 }
                 if (settingsScrollState.maxValue > 0) {
                     Canvas(
@@ -334,9 +336,17 @@ private fun FolderSwipeSettingsCard(direction: FolderSwipeDirection, onChange: (
             Text("设置便签和收藏页面左右滑动时的文件夹切换方向", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.material3.ExposedDropdownMenuBox(expanded, { expanded = !expanded }) {
                 OutlinedTextField(label, {}, Modifier.menuAnchor().fillMaxWidth(), readOnly = true, label = { Text("左滑行为") }, trailingIcon = { androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
-                androidx.compose.material3.DropdownMenu(expanded, { expanded = false }) {
+                ExposedDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.exposedDropdownSize()
+                ) {
                     FolderSwipeDirection.entries.forEach { option ->
-                        androidx.compose.material3.DropdownMenuItem(text = { Text(if (option == FolderSwipeDirection.LEFT_TO_PREVIOUS) "左滑上一个" else "左滑下一个") }, onClick = { onChange(option); expanded = false })
+                        DropdownMenuItem(
+                            text = { Text(if (option == FolderSwipeDirection.LEFT_TO_PREVIOUS) "左滑上一个" else "左滑下一个") },
+                            onClick = { onChange(option); expanded = false },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -449,15 +459,15 @@ private fun VersionCheckCard(
 }
 
 @Composable
-private fun SettingsInformationCard(onAbout: () -> Unit) {
+private fun SettingsInformationCard(onAbout: () -> Unit, onVersionUpdates: () -> Unit) {
     Card(
-        onClick = onAbout,
         modifier = Modifier.fillMaxWidth().testTag("settings_information_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column {
             ListItem(headlineContent = { Text("本机存储与隐私") }, supportingContent = { Text("便签仅保存在本机；不提供云同步、广告、统计或第三方上传。") }, leadingContent = { Icon(Icons.Default.Lock, "本机存储与隐私") })
-            ListItem(headlineContent = { Text("关于") }, supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") }, leadingContent = { Icon(Icons.Default.Info, "关于随手记") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开关于") })
+            ListItem(headlineContent = { Text("版本更新和回滚") }, supportingContent = { Text("查看已发布版本、下载 APK 或了解安全回滚流程") }, leadingContent = { Icon(Icons.Default.RestartAlt, "版本更新和回滚") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开版本更新和回滚") }, modifier = Modifier.clickable(onClick = onVersionUpdates))
+            ListItem(headlineContent = { Text("关于") }, supportingContent = { Text("版本 ${BuildConfig.VERSION_NAME}") }, leadingContent = { Icon(Icons.Default.Info, "关于随手记") }, trailingContent = { Icon(Icons.Default.ChevronRight, "打开关于") }, modifier = Modifier.clickable(onClick = onAbout))
         }
     }
 }
