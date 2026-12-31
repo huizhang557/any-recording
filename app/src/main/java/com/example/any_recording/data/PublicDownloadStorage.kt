@@ -81,17 +81,14 @@ class PublicDownloadStorage(context: Context) {
 
     fun canCreatePending(filename: String, mimeType: String, relativePath: String): Boolean = runCatching { val uri = createPendingDownload(filename, mimeType, relativePath); delete(uri); true }.getOrDefault(false)
 
-    fun openDirectoryIntent(relativePath: String): Intent? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return runCatching {
-            val initialUri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
-            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                putExtra("android.provider.extra.SHOW_ADVANCED", true)
-                putExtra("android.provider.extra.INITIAL_URI", initialUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-        }.getOrNull()
-    }
+    /**
+     * Returns an intent for the most recent file in the fixed public directory.
+     * MediaStore does not expose a generic directory URI, so an empty directory has no intent.
+     */
+    fun openDirectoryIntent(relativePath: String): Intent? = runCatching {
+        val recentFile = findMostRecentDownload(relativePath) ?: return@runCatching null
+        openFileIntent(recentFile)
+    }.getOrNull()
 
     fun openDirectoryOrFallback(context: Context, relativePath: String, onFallback: (String) -> Unit = {}): String {
         val displayPath = publicDirectoryFallbackPath(relativePath)
@@ -100,7 +97,44 @@ class PublicDownloadStorage(context: Context) {
         return displayPath
     }
 
+    private fun findMostRecentDownload(relativePath: String): PublicDownloadFile? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return runCatching {
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.SIZE),
+                "${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                arrayOf(normalizeRelativePath(relativePath)),
+                "${MediaStore.Downloads.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)) ?: "download"
+                val sizeIndex = cursor.getColumnIndex(MediaStore.Downloads.SIZE)
+                PublicDownloadFile(
+                    Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()),
+                    name,
+                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
+                )
+            }
+        }.getOrNull()
+    }
+
     companion object {
+        const val DIRECTORY_OPEN_ACTION = Intent.ACTION_VIEW
+
+        fun openFileIntent(file: PublicDownloadFile): Intent = Intent(DIRECTORY_OPEN_ACTION).apply {
+            setDataAndType(file.uri, mimeTypeFor(file.filename))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        private fun mimeTypeFor(filename: String): String = when (filename.substringAfterLast('.', "").lowercase()) {
+            "apk" -> "application/vnd.android.package-archive"
+            "json" -> "application/json"
+            "anyrec" -> "application/octet-stream"
+            else -> "application/octet-stream"
+        }
+
         fun safePublicFilename(filename: String): String {
             val normalized = filename.trim().replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(127)
             return normalized.takeIf { it.isNotBlank() && it.any(Char::isLetterOrDigit) } ?: "download"

@@ -1,5 +1,6 @@
 package com.example.any_recording
 
+import android.content.Intent
 import com.example.any_recording.data.DownloadAction
 import com.example.any_recording.data.DownloadState
 import com.example.any_recording.data.PublicDownloadStorage
@@ -48,6 +49,15 @@ class StoragePreferencesTest {
         assertEquals("Download/anyrecording/apk", publicDirectoryFallbackPath(PUBLIC_APK_RELATIVE_PATH))
     }
 
+    @Test fun directoryOpeningUsesFileViewNotTreePicker() {
+        assertEquals(Intent.ACTION_VIEW, PublicDownloadStorage.DIRECTORY_OPEN_ACTION)
+        assertFalse(PublicDownloadStorage.DIRECTORY_OPEN_ACTION == Intent.ACTION_OPEN_DOCUMENT_TREE)
+    }
+
+    @Test fun emptyDirectoryFallbackRemainsStableAndDoesNotThrow() {
+        assertEquals("Download/anyrecording/backup", publicDirectoryFallbackPath(PUBLIC_BACKUP_RELATIVE_PATH))
+        assertEquals("Download/anyrecording/apk", publicDirectoryFallbackPath(PUBLIC_APK_RELATIVE_PATH))
+    }
     @Test fun downloadSlotsFollowProductOrder() {
         assertEquals(listOf(DownloadAction.Cancel, DownloadAction.Pause, DownloadAction.Retry), downloadActions(DownloadState.Downloading(0, null, null, "1.0")))
         assertEquals(listOf(DownloadAction.Delete, DownloadAction.Install, DownloadAction.Retry), downloadActions(DownloadState.Completed(null, "1.0", false)))

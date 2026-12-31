@@ -519,7 +519,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 currentVersion = BuildConfig.VERSION_NAME,
                 onBack = { navController.popBackStack() },
                 downloadState = downloadState,
-                onOpenApkDirectory = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("目录未打开；APK 仍保存在 Download/anyrecording/apk") } },
+                onOpenApkDirectory = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("未找到可打开的 APK；文件仍保存在 Download/anyrecording/apk") } },
                 onPause = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.pause() },
                 onResume = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.resume() },
                 onCancel = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.cancel() },
@@ -576,7 +576,6 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                     }.onFailure { exception -> backupStatus = BackupNotice("备份导出失败", exception.message ?: "未知错误", true) }
                 },
                 backupLocation = PUBLIC_BACKUP_DISPLAY_PATH,
-                onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { backupStatus = BackupNotice("目录未打开", "备份仍保存在 Download/anyrecording/backup", true) } },
                 onOpenBackup = { password ->
                     pendingBackupPassword = password
                     backupImport.launch(arrayOf("application/json", "application/octet-stream", "*/*"))

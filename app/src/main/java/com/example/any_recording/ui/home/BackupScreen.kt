@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.BackupImportMode
 import com.example.any_recording.data.BackupSnapshot
+import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
 
 data class BackupNotice(val title: String, val message: String, val isError: Boolean)
 
@@ -52,10 +53,9 @@ fun BackupScreen(
     onOpenBackup: (String?) -> Unit,
     onImport: (BackupImportMode) -> Unit,
     onBack: () -> Unit,
-    backupLocation: String = "未设置",
+    backupLocation: String = PUBLIC_BACKUP_DISPLAY_PATH,
     backupStatus: BackupNotice? = null,
-    onDismissBackupStatus: () -> Unit = {},
-    onChooseBackupLocation: () -> Unit = {}
+    onDismissBackupStatus: () -> Unit = {}
 ) {
     var exportMode by rememberSaveable { mutableStateOf(BackupExportMode.ENCRYPTED) }
     var exportPassword by rememberSaveable { mutableStateOf("") }
@@ -84,7 +84,6 @@ fun BackupScreen(
                     confirmButton = { TextButton(onClick = onDismissBackupStatus) { Text("知道了") } }
                 )
             }
-            OutlinedButton(onClick = onChooseBackupLocation, modifier = Modifier.fillMaxWidth()) { Text("打开备份目录") }
             Text(if (includeImages) "将包含应用私有目录中的图片。恢复时只恢复备份容器内明确携带的图片，不会自动恢复外部 content/file URI。" else "不包含图片文件，仅保留图片 URI 元数据；外部图片不会自动恢复。")
             Text("导出备份")
             ExportModeOption(

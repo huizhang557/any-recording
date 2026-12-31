@@ -66,7 +66,7 @@ fun isSameDownload(state: DownloadState, version: String, url: String, activeUrl
 fun safeDocumentFilename(version: String): String = "随手记-v${PublicDownloadStorage.safePublicFilename(version)}.apk"
 
 class VersionDownloadManager(private val context: Context, private val scope: CoroutineScope) {
-    companion object { const val CHANNEL_ID = "version_update_downloads"; private const val CHANNEL_NAME = "版本更新下载"; private const val NOTIFICATION_ID = 1700; private const val DOWNLOAD_DIR = "update-download"; private const val PREFS = "version_download_task"; private const val META = "metadata"; private const val TREE_URI = "storage_tree_uri"; private const val MAX_REDIRECTS = 5 }
+    companion object { const val CHANNEL_ID = "version_update_downloads"; private const val CHANNEL_NAME = "版本更新下载"; private const val NOTIFICATION_ID = 1700; private const val DOWNLOAD_DIR = "update-download"; private const val PREFS = "version_download_task"; private const val META = "metadata"; private const val MAX_REDIRECTS = 5 }
     private data class Task(val version: String, val url: String, val release: VersionRelease, val isRollback: Boolean, val token: String = UUID.randomUUID().toString())
     private class PauseRequested : Exception()
     private val _state = MutableStateFlow<DownloadState>(DownloadState.Idle)
@@ -77,14 +77,10 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
     @Volatile private var cancelRequested = false
     private val connectivityChecker = VersionConnectivityChecker()
     private val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val storagePreferences = StoragePreferences(context)
     private val storage = PublicDownloadStorage(context)
     private val downloadDirectory: File by lazy { File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir, DOWNLOAD_DIR).apply { mkdirs() } }
     init { scope.launch { restore() } }
 
-    fun setApkTreeUri(uri: Uri?) { storagePreferences.setApkTreeUri(uri) }
-    fun apkTreeUri(): Uri? = storagePreferences.apkTreeUri()
-    fun setStorageTreeUri(uri: Uri?) { preferences.edit().putString(TREE_URI, uri?.toString()).apply() }
 
     private fun restore() {
         val metadata = preferences.getString(META, null)?.let(DownloadTaskMetadataCodec::decode) ?: return
