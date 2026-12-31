@@ -45,30 +45,30 @@ fun downloadRootTreeUri(treeUri: Uri): Uri? = runCatching {
     DocumentsContract.buildTreeDocumentUri(treeUri.authority ?: return null, rootId)
 }.getOrNull()
 
-fun ensureChildDirectory(context: Context, parentTreeUri: Uri, directoryName: String): Uri {
+private fun ensureChildDirectoryUnder(context: Context, treeUri: Uri, parentDocumentId: String, directoryName: String): Uri {
     val resolver = context.contentResolver
-    val parentId = runCatching { DocumentsContract.getTreeDocumentId(parentTreeUri) }.getOrElse { error("无法读取授权目录") }
-    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(parentTreeUri, parentId)
+    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
     resolver.query(childrenUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
         val idIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
         val nameIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
         val mimeIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
         while (cursor.moveToNext()) if (cursor.getString(nameIndex) == directoryName && cursor.getString(mimeIndex) == DocumentsContract.Document.MIME_TYPE_DIR) {
-            return DocumentsContract.buildDocumentUriUsingTree(parentTreeUri, cursor.getString(idIndex))
+            return DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(idIndex))
         }
     }
-    val parentDocument = DocumentsContract.buildDocumentUriUsingTree(parentTreeUri, parentId)
+    val parentDocument = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocumentId)
     return DocumentsContract.createDocument(resolver, parentDocument, DocumentsContract.Document.MIME_TYPE_DIR, directoryName) ?: error("无法创建目录：$directoryName")
 }
 
-/** Creates only missing fixed children below the selected Download root. */
+/** Creates only missing fixed children below the original selected Download tree. */
 fun ensureDefaultPublicDirectories(context: Context, rootTreeUri: Uri): PublicStorageDirectories {
     val root = downloadRootTreeUri(rootTreeUri) ?: error("无法确定 Download 根目录，请重新授权 Download")
     val rootId = DocumentsContract.getTreeDocumentId(root)
     require(!rootId.substringAfterLast('/').equals("backup", true) && !rootId.substringAfterLast('/').equals("apk", true)) { "请选择 Download 根目录" }
-    val anyRecording = ensureChildDirectory(context, root, "anyrecording")
-    val backup = ensureChildDirectory(context, anyRecording, "backup")
-    val apk = ensureChildDirectory(context, anyRecording, "apk")
+    val anyRecording = ensureChildDirectoryUnder(context, root, rootId, "anyrecording")
+    val anyRecordingId = DocumentsContract.getDocumentId(anyRecording)
+    val backup = ensureChildDirectoryUnder(context, root, anyRecordingId, "backup")
+    val apk = ensureChildDirectoryUnder(context, root, anyRecordingId, "apk")
     return PublicStorageDirectories(root, backup, apk)
 }
 
