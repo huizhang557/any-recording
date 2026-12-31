@@ -32,6 +32,15 @@ import androidx.compose.ui.unit.dp
 import com.example.any_recording.data.BackupImportMode
 import com.example.any_recording.data.BackupSnapshot
 
+data class BackupNotice(val title: String, val message: String, val isError: Boolean)
+
+fun backupSummaryText(snapshot: BackupSnapshot): String {
+    val summary = snapshot.summary
+    return "记录 ${summary.recordCount} 条、文件夹 ${summary.folderCount} 个、字段 ${summary.fieldCount} 个、账单 ${summary.billCount} 条、账单分类 ${summary.categoryCount} 个"
+}
+
+
+
 private enum class BackupExportMode { ENCRYPTED, PLAIN_JSON }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,7 +53,8 @@ fun BackupScreen(
     onImport: (BackupImportMode) -> Unit,
     onBack: () -> Unit,
     backupLocation: String = "未设置",
-    backupStatus: String? = null,
+    backupStatus: BackupNotice? = null,
+    onDismissBackupStatus: () -> Unit = {},
     onChooseBackupLocation: () -> Unit = {}
 ) {
     var exportMode by rememberSaveable { mutableStateOf(BackupExportMode.ENCRYPTED) }
@@ -66,7 +76,14 @@ fun BackupScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("备份保存位置：$backupLocation")
-            backupStatus?.let { Text(it, color = if (it.startsWith("备份失败")) androidx.compose.material3.MaterialTheme.colorScheme.error else androidx.compose.material3.MaterialTheme.colorScheme.primary) }
+            backupStatus?.let { notice ->
+                AlertDialog(
+                    onDismissRequest = onDismissBackupStatus,
+                    title = { Text(notice.title) },
+                    text = { Text(notice.message) },
+                    confirmButton = { TextButton(onClick = onDismissBackupStatus) { Text("知道了") } }
+                )
+            }
             OutlinedButton(onClick = onChooseBackupLocation, modifier = Modifier.fillMaxWidth()) { Text("打开备份目录") }
             Text(if (includeImages) "将包含应用私有目录中的图片。恢复时只恢复备份容器内明确携带的图片，不会自动恢复外部 content/file URI。" else "不包含图片文件，仅保留图片 URI 元数据；外部图片不会自动恢复。")
             Text("导出备份")

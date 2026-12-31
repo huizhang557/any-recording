@@ -51,6 +51,8 @@ import com.example.any_recording.data.RecordSort
 import com.example.any_recording.ui.home.AboutScreen
 import com.example.any_recording.ui.home.AccessLockDialog
 import com.example.any_recording.ui.home.BackupScreen
+import com.example.any_recording.ui.home.BackupNotice
+import com.example.any_recording.ui.home.backupSummaryText
 import com.example.any_recording.ui.home.BrowserScreen
 import com.example.any_recording.ui.home.ChangelogScreen
 import com.example.any_recording.ui.home.FolderScreen
@@ -70,7 +72,6 @@ import com.example.any_recording.ui.home.VersionUpdateHistoryScreen
 import com.example.any_recording.data.PublicDownloadStorage
 import com.example.any_recording.data.PUBLIC_APK_RELATIVE_PATH
 import com.example.any_recording.data.PUBLIC_BACKUP_RELATIVE_PATH
-import com.example.any_recording.data.PUBLIC_APK_DISPLAY_PATH
 import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
 import com.example.any_recording.ui.home.BillingScreen
 import com.example.any_recording.ui.record.EditScreen
@@ -207,7 +208,6 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var pendingEncryptedImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var encryptedImportPassword by remember { mutableStateOf("") }
     var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
-    var pendingBackupIncludesImages by remember { mutableStateOf(false) }
     val versionDownloadManager = remember(context) {
         (context.applicationContext as AnyRecordingApplication).versionDownloadManager
     }
@@ -215,7 +215,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     val storage = remember(context) { PublicDownloadStorage(context) }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
     var backupRestorePlan by remember { mutableStateOf<BackupImageContainerCodec.RestorePlan?>(null) }
-    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var backupStatus by remember { mutableStateOf<BackupNotice?>(null) }
     var pendingMarkdownZipPreview by remember { mutableStateOf<com.example.any_recording.data.MarkdownZipImportPreview?>(null) }
     val markdownZipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -227,14 +227,6 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var billBundleQrImportPayload by remember { mutableStateOf<com.example.any_recording.data.BillBundleQrPayload?>(null) }
     var billQrContent by remember { mutableStateOf<String?>(null) }
     var billBundleQrContent by remember { mutableStateOf<Pair<String, com.example.any_recording.data.BillBundleQrPayload>?>(null) }
-    val encryptedBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val password = pendingBackupPassword
-        if (uri != null && password != null) context.contentResolver.openOutputStream(uri)?.let { viewModel.exportBackup(it, password.toCharArray(), pendingBackupIncludesImages) }
-        pendingBackupPassword = null; pendingBackupIncludesImages = false
-    }
-    val plainBackupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri?.let { selectedUri -> context.contentResolver.openOutputStream(selectedUri)?.let(viewModel::exportPlainBackup) }
-    }
     val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取备份文件") }
@@ -253,16 +245,16 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                                 BackupJsonCodec.decode(decrypted)
                             }
                         }
-                            .onSuccess { backupPreview = it }
-                                                .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
+                            .onSuccess { snapshot -> backupPreview = snapshot; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
+                                                .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
                     }
                 } else {
                     runCatching { BackupJsonCodec.decode(bytes) }
-                        .onSuccess { backupPreview = it }
-                                            .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
+                        .onSuccess { snapshot -> backupPreview = snapshot; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
+                                            .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
                 }
             }
-                                .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
+                                .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
         pendingBackupPassword = null
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -368,8 +360,8 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                             BackupJsonCodec.decode(decrypted)
                         }
                     }
-                            .onSuccess { backupPreview = it; pendingEncryptedImportBytes = null }
-                                                .onFailure { exception -> backupStatus = "备份读取失败：${exception.message ?: "文件格式或密码不正确"}" }
+                            .onSuccess { snapshot -> backupPreview = snapshot; pendingEncryptedImportBytes = null; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
+                                                .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
                     }
                 ) { Text("读取") }
             },
@@ -527,8 +519,6 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 currentVersion = BuildConfig.VERSION_NAME,
                 onBack = { navController.popBackStack() },
                 downloadState = downloadState,
-                apkLocation = PUBLIC_APK_DISPLAY_PATH,
-                onChooseApkLocation = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("目录未打开；APK 仍保存在 Download/anyrecording/apk") } },
                 onOpenApkDirectory = { openPublicDirectory(context, storage, PUBLIC_APK_RELATIVE_PATH) { viewModel.reportError("目录未打开；APK 仍保存在 Download/anyrecording/apk") } },
                 onPause = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.pause() },
                 onResume = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.resume() },
@@ -556,46 +546,52 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             BackupScreen(
                 preview = backupPreview,
                 backupStatus = backupStatus,
+                onDismissBackupStatus = { backupStatus = null },
                 onCreateEncryptedBackup = { password, includeImages ->
-                    pendingBackupPassword = password; pendingBackupIncludesImages = includeImages
                     val name = if (includeImages) "any-recording-backup-with-images.anyrec" else "any-recording-backup.anyrec"
                     runCatching {
                         val uri = storage.createPendingDownload(name, "application/octet-stream", PUBLIC_BACKUP_RELATIVE_PATH)
-                        try {
-                            storage.openOutputStream(uri).use { output -> viewModel.exportBackup(output, password.toCharArray(), includeImages) }
-                            storage.finish(uri)
-                            backupStatus = "备份成功：$name · Download/anyrecording/backup"
-                        } catch (exception: Exception) {
-                            storage.delete(uri)
-                            throw exception
-                        }
-                    }.onFailure { exception -> backupStatus = "备份失败：${exception.message ?: "未知错误"}" }
-                    pendingBackupPassword = null; pendingBackupIncludesImages = false
+                        viewModel.exportBackup(
+                            storage.openOutputStream(uri), password.toCharArray(), includeImages,
+                            onSuccess = {
+                                storage.finish(uri)
+                                backupStatus = BackupNotice("备份导出成功", "文件名：$name\n位置：Download/anyrecording/backup", false)
+                            },
+                            onError = { reason -> storage.delete(uri); backupStatus = BackupNotice("备份导出失败", reason, true) }
+                        )
+                    }.onFailure { exception -> backupStatus = BackupNotice("备份导出失败", exception.message ?: "未知错误", true) }
                 },
                 onCreatePlainBackup = {
                     runCatching {
-                        val uri = storage.createPendingDownload("any-recording-backup.json", "application/json", PUBLIC_BACKUP_RELATIVE_PATH)
-                        try {
-                            storage.openOutputStream(uri).use(viewModel::exportPlainBackup)
-                            storage.finish(uri)
-                            backupStatus = "备份成功：any-recording-backup.json · Download/anyrecording/backup"
-                        } catch (exception: Exception) {
-                            storage.delete(uri)
-                            throw exception
-                        }
-                    }.onFailure { exception -> backupStatus = "备份失败：${exception.message ?: "未知错误"}" }
+                        val name = "any-recording-backup.json"
+                        val uri = storage.createPendingDownload(name, "application/json", PUBLIC_BACKUP_RELATIVE_PATH)
+                        viewModel.exportPlainBackup(
+                            storage.openOutputStream(uri),
+                            onSuccess = {
+                                storage.finish(uri)
+                                backupStatus = BackupNotice("备份导出成功", "文件名：$name\n位置：Download/anyrecording/backup", false)
+                            },
+                            onError = { reason -> storage.delete(uri); backupStatus = BackupNotice("备份导出失败", reason, true) }
+                        )
+                    }.onFailure { exception -> backupStatus = BackupNotice("备份导出失败", exception.message ?: "未知错误", true) }
                 },
                 backupLocation = PUBLIC_BACKUP_DISPLAY_PATH,
-                onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { backupStatus = "目录未打开；备份仍保存在 Download/anyrecording/backup" } },
+                onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { backupStatus = BackupNotice("目录未打开", "备份仍保存在 Download/anyrecording/backup", true) } },
                 onOpenBackup = { password ->
                     pendingBackupPassword = password
                     backupImport.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
                 },
                 onImport = { mode ->
                     backupRestorePlan?.let { plan ->
-                        viewModel.importBackup(plan, mode) { backupPreview = null; backupRestorePlan = null; navController.popBackStack() }
+                        viewModel.importBackup(plan, mode,
+                            onSuccess = { backupPreview = null; backupRestorePlan = null; backupStatus = BackupNotice("备份导入成功", backupSummaryText(plan.snapshot), false) },
+                            onError = { reason -> backupStatus = BackupNotice("备份导入失败", reason, true) }
+                        )
                     } ?: backupPreview?.let { snapshot ->
-                        viewModel.importBackup(snapshot, mode) { backupPreview = null; navController.popBackStack() }
+                        viewModel.importBackup(snapshot, mode,
+                            onSuccess = { backupPreview = null; backupStatus = BackupNotice("备份导入成功", backupSummaryText(snapshot), false) },
+                            onError = { reason -> backupStatus = BackupNotice("备份导入失败", reason, true) }
+                        )
                     }
                 },
                 onBack = { navController.popBackStack() }

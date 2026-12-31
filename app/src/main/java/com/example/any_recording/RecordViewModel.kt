@@ -199,22 +199,24 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun unlockFolder(folder: Folder, password: String): Boolean = folder.passwordSalt != null && folder.passwordVerifier != null && com.example.any_recording.data.AccessLock.matches(password.toCharArray(), folder.passwordSalt, folder.passwordVerifier).also { if (it) unlocks.unlockFolder(folder.id) }
     fun isFolderUnlocked(folder: Folder) = !folder.locked || unlocks.isFolderUnlocked(folder.id)
     fun isRecordAccessible(record: Record): Boolean = isRecordUnlocked(record) && (record.folderId?.let { id -> folders.value.firstOrNull { it.id == id }?.let(::isFolderUnlocked) } ?: true)
-    fun exportPlainBackup(output: java.io.OutputStream, onSuccess: (() -> Unit)? = null) = runOperation { output.use { it.write(com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot())) }; onSuccess?.invoke() }
-    fun exportBackup(output: java.io.OutputStream, password: CharArray, includeImages: Boolean = false, onSuccess: (() -> Unit)? = null) = runOperation {
-        if (includeImages) {
-            com.example.any_recording.data.BackupImageContainerCodec.writeEncrypted(output, repository.snapshot(), imageStorage, password)
-        } else {
-            com.example.any_recording.data.EncryptedBackupCodec.write(output, com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot()), password)
+    fun exportPlainBackup(output: java.io.OutputStream, onSuccess: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) = runOperation(onError) { output.use { it.write(com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot())) }; onSuccess?.invoke() }
+    fun exportBackup(output: java.io.OutputStream, password: CharArray, includeImages: Boolean = false, onSuccess: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) = runOperation(onError) {
+        output.use { stream ->
+            if (includeImages) {
+                com.example.any_recording.data.BackupImageContainerCodec.writeEncrypted(stream, repository.snapshot(), imageStorage, password)
+            } else {
+                com.example.any_recording.data.EncryptedBackupCodec.write(stream, com.example.any_recording.data.BackupJsonCodec.encode(repository.snapshot()), password)
+            }
         }
         onSuccess?.invoke()
     }
     suspend fun backupSnapshot(): BackupSnapshot = repository.snapshot()
-    fun importBackup(snapshot: BackupSnapshot, mode: BackupImportMode, onSuccess: (() -> Unit)? = null) = runOperation {
+    fun importBackup(snapshot: BackupSnapshot, mode: BackupImportMode, onSuccess: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) = runOperation(onError) {
         val imported = repository.import(snapshot, mode)
         imported.forEach { record -> syncReminderSafely(record) }
         onSuccess?.invoke()
     }
-    fun importBackup(plan: com.example.any_recording.data.BackupImageContainerCodec.RestorePlan, mode: BackupImportMode, onSuccess: (() -> Unit)? = null) = runOperation {
+    fun importBackup(plan: com.example.any_recording.data.BackupImageContainerCodec.RestorePlan, mode: BackupImportMode, onSuccess: (() -> Unit)? = null, onError: ((String) -> Unit)? = null) = runOperation(onError) {
         val createdUris = mutableListOf<String>()
         try {
             val uriByEntry = plan.imageEntries.mapValues { (entry, bytes) ->

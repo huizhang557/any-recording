@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VersionUpdateHistoryScreen(currentVersion: String, onBack: () -> Unit, onDownload: (VersionRelease, Boolean) -> Unit, onInstall: (DownloadState.Completed) -> Unit, onOpenApkDirectory: () -> Unit = {}, downloadState: DownloadState = DownloadState.Idle, onPause: () -> Unit = {}, onResume: () -> Unit = {}, onCancel: () -> Unit = {}, onCleanup: () -> Unit = {}, onDismissMessage: () -> Unit = {}, onDelete: () -> Unit = {}, apkLocation: String = "需要授权 Download", onChooseApkLocation: () -> Unit = {}, onRefreshDownloadState: () -> Unit = {}) {
+fun VersionUpdateHistoryScreen(currentVersion: String, onBack: () -> Unit, onDownload: (VersionRelease, Boolean) -> Unit, onInstall: (DownloadState.Completed) -> Unit, onOpenApkDirectory: () -> Unit = {}, downloadState: DownloadState = DownloadState.Idle, onPause: () -> Unit = {}, onResume: () -> Unit = {}, onCancel: () -> Unit = {}, onCleanup: () -> Unit = {}, onDismissMessage: () -> Unit = {}, onDelete: () -> Unit = {}, onRefreshDownloadState: () -> Unit = {}) {
     var releases by remember { mutableStateOf<List<VersionRelease>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -56,7 +56,6 @@ fun VersionUpdateHistoryScreen(currentVersion: String, onBack: () -> Unit, onDow
             if (copied) Text("下载地址已复制", color = MaterialTheme.colorScheme.primary)
             release?.let { selectedRelease -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.weight(1f)) { OutlinedButton({ expanded = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) { Text(versionLabel(selectedRelease, currentVersion), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis) }; DropdownMenu(expanded, { expanded = false }, modifier = Modifier.fillMaxWidth()) { releases.take(5).forEach { option -> DropdownMenuItem({ Text(versionLabel(option, currentVersion), maxLines = 1, softWrap = false) }, { selected = option.latestVersion; expanded = false }) } } }; Button(start, enabled = !isCurrent && selectedRelease.apkUrl != null && downloadState !is DownloadState.Preparing && downloadState !is DownloadState.Downloading, shape = MaterialTheme.shapes.small) { Text(if (isNewer) "更新" else "下载") } } }
             DownloadCard(downloadState, onPause, onResume, onCancel, onCleanup, onDismissMessage, onDelete, onInstall, onOpenApkDirectory, start) { confirmation = it }
-            Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("APK 保存位置", style = MaterialTheme.typography.bodyMedium); Row(verticalAlignment = Alignment.CenterVertically) { Text(apkLocation, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); IconButton(onClick = onChooseApkLocation) { Icon(Icons.Default.Folder, contentDescription = "打开 APK 目录") } } } } }
             release?.let { ReleaseBodyCard(it) }; error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
