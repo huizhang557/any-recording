@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.any_recording.data.ImagePersistenceManager
+import com.example.any_recording.data.ImportSummary
 import com.example.any_recording.data.BackupImportMode
 import com.example.any_recording.data.BillCategory
 import com.example.any_recording.data.BillRecord
@@ -34,6 +35,13 @@ sealed interface RecordOperationState {
     data class Error(val message: String) : RecordOperationState
 }
 
+sealed interface BillImportState {
+    data object Idle : BillImportState
+    data object InProgress : BillImportState
+    data class Success(val summary: ImportSummary) : BillImportState
+    data class Error(val message: String) : BillImportState
+}
+
 class RecordViewModel(app: Application) : AndroidViewModel(app) {
     private val database = RecordDatabase.get(app)
     private val repository = RecordRepository(database)
@@ -57,6 +65,8 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _operationState = MutableStateFlow<RecordOperationState>(RecordOperationState.Idle)
     val operationState: StateFlow<RecordOperationState> = _operationState.asStateFlow()
+    private val _billImportState = MutableStateFlow<BillImportState>(BillImportState.Idle)
+    val billImportState: StateFlow<BillImportState> = _billImportState.asStateFlow()
 
     fun record(id: Long) = repository.record(id)
     fun fields(id: Long) = repository.fields(id)
@@ -166,14 +176,39 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
     fun renameBillCategory(category: BillCategory, name: String) = runOperation { billRepository.renameCategory(category, name) }
     fun deleteBillCategory(category: BillCategory) = runOperation { billRepository.deleteCategory(category) }
     fun reorderBillCategories(categories: List<BillCategory>) = runOperation { billRepository.reorder(categories) }
-    fun importBillBundleQr(payload: com.example.any_recording.data.BillBundleQrPayload, onSuccess: (() -> Unit)? = null) = runOperation {
-        billRepository.importBundle(payload)
-        onSuccess?.invoke()
+    fun importBillBundleQr(payload: com.example.any_recording.data.BillBundleQrPayload, onSuccess: ((ImportSummary) -> Unit)? = null) {
+        if (_billImportState.value is BillImportState.InProgress) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _billImportState.value = BillImportState.InProgress
+            try {
+                val summary = billRepository.importBundle(payload)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    _billImportState.value = BillImportState.Success(summary)
+                    onSuccess?.invoke(summary)
+                }
+            } catch (exception: Exception) {
+                val message = exception.message ?: "账单集合导入失败，请重试"
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { _billImportState.value = BillImportState.Error(message) }
+            }
+        }
     }
-    fun importBillQr(payload: AppBillQrPayload, onSuccess: (() -> Unit)? = null) = runOperation {
-        billRepository.importQr(payload)
-        onSuccess?.invoke()
+    fun importBillQr(payload: AppBillQrPayload, onSuccess: ((ImportSummary) -> Unit)? = null) {
+        if (_billImportState.value is BillImportState.InProgress) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _billImportState.value = BillImportState.InProgress
+            try {
+                val summary = billRepository.importQr(payload)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    _billImportState.value = BillImportState.Success(summary)
+                    onSuccess?.invoke(summary)
+                }
+            } catch (exception: Exception) {
+                val message = exception.message ?: "账单导入失败，请重试"
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { _billImportState.value = BillImportState.Error(message) }
+            }
+        }
     }
+    fun clearBillImportState() { _billImportState.value = BillImportState.Idle }
     fun setRecordPassword(record: Record, password: String?) {
         val activePassword = password?.takeIf { it.isNotBlank() }
         val salt = activePassword?.let { com.example.any_recording.data.AccessLock.salt() }
@@ -258,15 +293,17 @@ class RecordViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun runOperation(onError: ((String) -> Unit)? = null, block: suspend () -> Unit) {
         if (_operationState.value == RecordOperationState.InProgress) return
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _operationState.value = RecordOperationState.InProgress
             try {
                 block()
-                _operationState.value = RecordOperationState.Idle
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { _operationState.value = RecordOperationState.Idle }
             } catch (exception: Exception) {
                 val message = exception.message ?: "操作失败，请重试"
-                _operationState.value = RecordOperationState.Error(message)
-                onError?.invoke(message)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    _operationState.value = RecordOperationState.Error(message)
+                    onError?.invoke(message)
+                }
             }
         }
     }

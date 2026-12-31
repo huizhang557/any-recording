@@ -78,6 +78,16 @@ data class BillPeriod(val startInclusive: Long, val endExclusive: Long, val labe
 data class BillTotals(val incomeMinor: Long, val expenseMinor: Long) { val netMinor: Long get() = incomeMinor - expenseMinor }
 
 data class BillPeriodCursor(val year: Int, val month: Int?, val annual: Boolean)
+data class ImportSummary(
+    val importedCount: Int,
+    val reusedCategoryCount: Int,
+    val createdCategoryCount: Int,
+    val incomeMinor: Long,
+    val expenseMinor: Long
+) {
+    val netMinor: Long get() = incomeMinor - expenseMinor
+}
+
 
 sealed interface BillCategoryFilter {
     data object All : BillCategoryFilter
@@ -163,16 +173,36 @@ class BillRepository(private val database: RecordDatabase) {
             if (current == null) dao.insertBill(bill) else dao.updateBill(bill)
         }
     }
-    suspend fun importQr(payload: AppBillQrPayload): BillRecord = database.withTransaction {
+    suspend fun importQr(payload: AppBillQrPayload): ImportSummary = database.withTransaction {
         val name = payload.categoryName?.trim()?.takeIf { it.isNotEmpty() }
-        val categoryId = name?.let { dao.categoryByTypeAndName(payload.type, it)?.id ?: dao.insertCategory(BillCategory(type = payload.type, name = it, sortOrder = dao.getAllCategories().count { category -> category.type == payload.type })) }
-        val now = System.currentTimeMillis(); val bill = BillRecord(type = payload.type, amountMinor = payload.amountMinor, occurredAt = payload.occurredAt, categoryId = categoryId, note = payload.note, createdAt = payload.createdAt, updatedAt = now)
-        bill.copy(id = dao.insertBill(bill))
-    }
-    suspend fun importBundle(payload: BillBundleQrPayload) = database.withTransaction {
-        payload.bills.forEach { incoming ->
-            val categoryId = incoming.categoryName?.trim()?.takeIf { it.isNotEmpty() }?.let { name -> dao.categoryByTypeAndName(incoming.type, name)?.id ?: dao.insertCategory(BillCategory(type = incoming.type, name = name, sortOrder = dao.getAllCategories().count { it.type == incoming.type })) }
-            dao.insertBill(BillRecord(type = incoming.type, amountMinor = incoming.amountMinor, occurredAt = incoming.occurredAt, categoryId = categoryId, note = incoming.note, createdAt = incoming.createdAt, updatedAt = System.currentTimeMillis()))
+        var reused = 0
+        var created = 0
+        val categoryId = name?.let { categoryName ->
+            dao.categoryByTypeAndName(payload.type, categoryName)?.let { reused++; it.id }
+                ?: run {
+                    created++
+                    dao.insertCategory(BillCategory(type = payload.type, name = categoryName, sortOrder = dao.getAllCategories().count { it.type == payload.type }))
+                }
         }
+        dao.insertBill(BillRecord(type = payload.type, amountMinor = payload.amountMinor, occurredAt = payload.occurredAt, categoryId = categoryId, note = payload.note, createdAt = payload.createdAt, updatedAt = System.currentTimeMillis()))
+        ImportSummary(1, reused, created, if (payload.type == BillType.INCOME) payload.amountMinor else 0, if (payload.type == BillType.EXPENSE) payload.amountMinor else 0)
+    }
+    suspend fun importBundle(payload: BillBundleQrPayload): ImportSummary = database.withTransaction {
+        var reused = 0
+        var created = 0
+        var income = 0L
+        var expense = 0L
+        payload.bills.forEach { incoming ->
+            val categoryId = incoming.categoryName?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+                dao.categoryByTypeAndName(incoming.type, name)?.let { reused++; it.id }
+                    ?: run {
+                        created++
+                        dao.insertCategory(BillCategory(type = incoming.type, name = name, sortOrder = dao.getAllCategories().count { it.type == incoming.type }))
+                    }
+            }
+            dao.insertBill(BillRecord(type = incoming.type, amountMinor = incoming.amountMinor, occurredAt = incoming.occurredAt, categoryId = categoryId, note = incoming.note, createdAt = incoming.createdAt, updatedAt = System.currentTimeMillis()))
+            if (incoming.type == BillType.INCOME) income += incoming.amountMinor else expense += incoming.amountMinor
+        }
+        ImportSummary(payload.bills.size, reused, created, income, expense)
     }
 }

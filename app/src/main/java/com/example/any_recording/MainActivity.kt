@@ -75,7 +75,9 @@ import com.example.any_recording.data.PUBLIC_BACKUP_RELATIVE_PATH
 import com.example.any_recording.data.PUBLIC_BACKUP_DISPLAY_PATH
 import com.example.any_recording.ui.home.BillingScreen
 import com.example.any_recording.ui.record.EditScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.any_recording.data.AppNoteQrCodec
 import com.example.any_recording.data.AppNoteQrPayload
 import com.example.any_recording.data.VersionCheckState
@@ -173,6 +175,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     val billCategories by viewModel.billCategories.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val operationState by viewModel.operationState.collectAsStateWithLifecycle()
+    val billImportState by viewModel.billImportState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Record?>(null) }
     var batchDelete by remember { mutableStateOf<List<Record>?>(null) }
     var pendingRecordUnlock by remember { mutableStateOf<Record?>(null) }
@@ -192,6 +195,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         }
     }
     val context = LocalContext.current
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     val reminderPreferences = remember(context) { ReminderPreferences(context) }
     val reminderMode by reminderPreferences.changes().collectAsStateWithLifecycle(reminderPreferences.currentMode())
     var reminderDiagnosticRefresh by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -229,33 +233,33 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     var billBundleQrContent by remember { mutableStateOf<Pair<String, com.example.any_recording.data.BillBundleQrPayload>?>(null) }
     val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取备份文件") }
-            .onSuccess { bytes ->
-                if (EncryptedBackupCodec.hasMagic(bytes)) {
-                    if (pendingBackupPassword.isNullOrEmpty()) {
-                        pendingEncryptedImportBytes = bytes
+        coroutineScope.launch(Dispatchers.IO) {
+            val result = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取备份文件") }
+                .mapCatching { bytes ->
+                    withContext(Dispatchers.Default) {
+                        if (EncryptedBackupCodec.hasMagic(bytes)) {
+                            val password = pendingBackupPassword
+                            if (password.isNullOrEmpty()) return@withContext bytes to null
+                            val decrypted = EncryptedBackupCodec.read(bytes.inputStream(), password.toCharArray())
+                            if (BackupImageContainerCodec.hasImageContainer(decrypted)) BackupImageContainerCodec.read(decrypted).let { decrypted to it }
+                            else decrypted to null
+                        } else bytes to null
+                    }
+                }
+            withContext(Dispatchers.Main.immediate) {
+                result.onSuccess { (decodedBytes, container) ->
+                    if (EncryptedBackupCodec.hasMagic(decodedBytes) && container == null && pendingBackupPassword.isNullOrEmpty()) {
+                        pendingEncryptedImportBytes = decodedBytes
                         encryptedImportPassword = ""
                     } else {
-                        runCatching {
-                            val decrypted = EncryptedBackupCodec.read(bytes.inputStream(), pendingBackupPassword!!.toCharArray())
-                            if (BackupImageContainerCodec.hasImageContainer(decrypted)) {
-                                BackupImageContainerCodec.read(decrypted).also { backupRestorePlan = it }.snapshot
-                            } else {
-                                backupRestorePlan = null
-                                BackupJsonCodec.decode(decrypted)
-                            }
-                        }
-                            .onSuccess { snapshot -> backupPreview = snapshot; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
-                                                .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
+                        val decoded = runCatching { container?.snapshot ?: BackupJsonCodec.decode(decodedBytes) }
+                        decoded.onSuccess { snapshot -> backupRestorePlan = container; backupPreview = snapshot; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
+                            .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
                     }
-                } else {
-                    runCatching { BackupJsonCodec.decode(bytes) }
-                        .onSuccess { snapshot -> backupPreview = snapshot; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
-                                            .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
-                }
+                    pendingBackupPassword = null
+                }.onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "无法读取备份文件", true); pendingBackupPassword = null }
             }
-                                .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
-        pendingBackupPassword = null
+        }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -351,17 +355,23 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 TextButton(
                     enabled = encryptedImportPassword.length >= 8,
                     onClick = {
-                        runCatching {
-                        val decrypted = EncryptedBackupCodec.read(encryptedBytes.inputStream(), encryptedImportPassword.toCharArray())
-                        if (BackupImageContainerCodec.hasImageContainer(decrypted)) {
-                            BackupImageContainerCodec.read(decrypted).also { backupRestorePlan = it; backupPreview = it.snapshot }.snapshot
-                        } else {
-                            backupRestorePlan = null
-                            BackupJsonCodec.decode(decrypted)
+                        val password = encryptedImportPassword
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val result = runCatching {
+                                val decrypted = EncryptedBackupCodec.read(encryptedBytes.inputStream(), password.toCharArray())
+                                withContext(Dispatchers.Default) {
+                                    if (BackupImageContainerCodec.hasImageContainer(decrypted)) BackupImageContainerCodec.read(decrypted)
+                                    else null
+                                } to decrypted
+                            }
+                            withContext(Dispatchers.Main.immediate) {
+                                result.onSuccess { (container, decrypted) ->
+                                    runCatching { container?.snapshot ?: BackupJsonCodec.decode(decrypted) }
+                                        .onSuccess { snapshot -> backupRestorePlan = container; backupPreview = snapshot; pendingEncryptedImportBytes = null; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
+                                        .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
+                                }.onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
+                            }
                         }
-                    }
-                            .onSuccess { snapshot -> backupPreview = snapshot; pendingEncryptedImportBytes = null; backupStatus = BackupNotice("备份读取成功", "已读取备份内容，可选择合并恢复或替换本地数据。", false) }
-                                                .onFailure { exception -> backupStatus = BackupNotice("备份读取失败", exception.message ?: "文件格式或密码不正确", true) }
                     }
                 ) { Text("读取") }
             },
@@ -680,18 +690,28 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         }
         composable("bill-bundle-qr-import") {
             billBundleQrImportPayload?.let { payload ->
-                com.example.any_recording.ui.home.BillBundleQrImportPreviewScreen(payload, qrImportUsageRepository.usedImports(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId), qrImportUsageRepository.remainingImports(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports), { navController.popBackStack() }) {
+                com.example.any_recording.ui.home.BillBundleQrImportPreviewScreen(payload, qrImportUsageRepository.usedImports(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId), qrImportUsageRepository.remainingImports(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports), { navController.popBackStack() }, importing = billImportState is BillImportState.InProgress, onImport = {
                     if (!qrImportUsageRepository.canImport(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports)) { viewModel.reportError("当前设备对此二维码的导入次数已达上限"); return@BillBundleQrImportPreviewScreen }
-                    viewModel.importBillBundleQr(payload) { qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports); billBundleQrImportPayload = null; navController.navigateToTopLevel("billing") }
-                }
+                    viewModel.importBillBundleQr(payload) {
+                        qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.BillBundleQrCodec.MAGIC, payload.shareId, payload.maxImports)
+                        billBundleQrImportPayload = null
+                        viewModel.clearBillImportState()
+                        navController.navigateToTopLevel("billing")
+                    }
+                })
             }
         }
         composable("bill-qr-import") {
             billQrImportPayload?.let { payload ->
-                com.example.any_recording.ui.home.BillQrImportPreviewScreen(payload, qrImportUsageRepository.usedImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId), qrImportUsageRepository.remainingImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports), { navController.popBackStack() }) {
+                com.example.any_recording.ui.home.BillQrImportPreviewScreen(payload, qrImportUsageRepository.usedImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId), qrImportUsageRepository.remainingImports(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports), { navController.popBackStack() }, importing = billImportState is BillImportState.InProgress, onImport = {
                     if (!qrImportUsageRepository.canImport(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)) { viewModel.reportError("当前设备对此二维码的导入次数已达上限"); return@BillQrImportPreviewScreen }
-                    viewModel.importBillQr(payload) { qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports); billQrImportPayload = null; navController.navigateToTopLevel("billing") }
-                }
+                    viewModel.importBillQr(payload) {
+                        qrImportUsageRepository.consumeAfterSuccess(com.example.any_recording.data.AppBillQrCodec.MAGIC, payload.shareId, payload.maxImports)
+                        billQrImportPayload = null
+                        viewModel.clearBillImportState()
+                        navController.navigateToTopLevel("billing")
+                    }
+                })
             }
         }
         composable("detail/{id}") { entry ->
