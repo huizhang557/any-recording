@@ -15,6 +15,8 @@ const val PUBLIC_APK_RELATIVE_PATH = "Download/anyrecording/apk/"
 const val PUBLIC_BACKUP_DISPLAY_PATH = "Download/anyrecording/backup"
 const val PUBLIC_APK_DISPLAY_PATH = "Download/anyrecording/apk"
 
+data class PublicDownloadFile(val uri: Uri, val filename: String, val size: Long)
+
 fun publicDirectoryFallbackPath(relativePath: String): String = relativePath.trimEnd('/')
 
 /** Owns public backup/APK files without requiring a startup SAF grant. */
@@ -39,6 +41,32 @@ class PublicDownloadStorage(context: Context) {
         return Uri.fromFile(File(directory, safeName))
     }
 
+    fun findDownload(filename: String, relativePath: String): PublicDownloadFile? {
+        val safeName = safePublicFilename(filename)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return runCatching {
+                resolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.SIZE),
+                    "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                    arrayOf(safeName, normalizeRelativePath(relativePath)),
+                    "${MediaStore.Downloads.DATE_ADDED} DESC"
+                )?.use { cursor ->
+                    if (!cursor.moveToFirst()) null else {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                        val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)) ?: safeName
+                        val sizeIndex = cursor.getColumnIndex(MediaStore.Downloads.SIZE)
+                        PublicDownloadFile(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()), name, if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L)
+                    }
+                }
+            }.getOrNull()
+        }
+        val file = File(appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), relativePath.substringAfter("Download/").trim('/')).resolve(safeName)
+        return file.takeIf(File::isFile)?.let { PublicDownloadFile(Uri.fromFile(it), it.name, it.length()) }
+    }
+
+    fun findApk(filename: String): PublicDownloadFile? = findDownload(filename, PUBLIC_APK_RELATIVE_PATH)
+
     fun finish(uri: Uri) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
@@ -49,41 +77,22 @@ class PublicDownloadStorage(context: Context) {
 
     fun exists(uri: Uri): Boolean = if (uri.scheme == "file") File(uri.path.orEmpty()).isFile else resolver.query(uri, arrayOf(MediaStore.Downloads._ID), null, null, null)?.use { it.moveToFirst() } == true
 
-    fun openOutputStream(uri: Uri): OutputStream = if (uri.scheme == "file") {
-        File(uri.path.orEmpty()).outputStream()
-    } else {
-        resolver.openOutputStream(uri, "w") ?: error("无法写入公共 Download 文件")
-    }
+    fun openOutputStream(uri: Uri): OutputStream = if (uri.scheme == "file") File(uri.path.orEmpty()).outputStream() else resolver.openOutputStream(uri, "w") ?: error("无法写入公共 Download 文件")
 
-    fun canCreatePending(filename: String, mimeType: String, relativePath: String): Boolean = runCatching {
-        val uri = createPendingDownload(filename, mimeType, relativePath)
-        delete(uri)
-        true
-    }.getOrDefault(false)
+    fun canCreatePending(filename: String, mimeType: String, relativePath: String): Boolean = runCatching { val uri = createPendingDownload(filename, mimeType, relativePath); delete(uri); true }.getOrDefault(false)
 
-    /** Returns a non-authorizing intent that can locate an existing public file in the target folder. */
     fun openDirectoryIntent(relativePath: String): Intent? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         return runCatching {
-            resolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.MIME_TYPE),
-                "${MediaStore.Downloads.RELATIVE_PATH} = ?",
-                arrayOf(normalizeRelativePath(relativePath)),
-                "${MediaStore.Downloads.DATE_ADDED} DESC"
-            )?.use { cursor ->
+            resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.MIME_TYPE), "${MediaStore.Downloads.RELATIVE_PATH} = ?", arrayOf(normalizeRelativePath(relativePath)), "${MediaStore.Downloads.DATE_ADDED} DESC")?.use { cursor ->
                 if (!cursor.moveToFirst()) return@use null
                 val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
                 val mimeType = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.MIME_TYPE)) ?: "application/octet-stream"
-                Intent(Intent.ACTION_VIEW).setDataAndType(
-                    Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()),
-                    mimeType
-                ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Intent(Intent.ACTION_VIEW).setDataAndType(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString()), mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }.getOrNull()
     }
 
-    /** Tries to open an existing public file without turning a missing folder into a permission flow. */
     fun openDirectoryOrFallback(context: Context, relativePath: String, onFallback: (String) -> Unit = {}): String {
         val displayPath = publicDirectoryFallbackPath(relativePath)
         val intent = openDirectoryIntent(relativePath)
@@ -93,11 +102,9 @@ class PublicDownloadStorage(context: Context) {
 
     companion object {
         fun safePublicFilename(filename: String): String {
-            val normalized = filename.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
-                .trim('.').take(127)
+            val normalized = filename.trim().replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(127)
             return normalized.takeIf { it.isNotBlank() && it.any(Char::isLetterOrDigit) } ?: "download"
         }
-
         private fun normalizeRelativePath(path: String): String = path.trimEnd('/') + "/"
     }
 }

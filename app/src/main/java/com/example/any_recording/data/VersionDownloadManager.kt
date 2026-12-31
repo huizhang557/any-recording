@@ -37,7 +37,8 @@ sealed interface DownloadState {
         val file: File?, val version: String, val isRollback: Boolean,
         val filename: String = file?.name ?: "update.apk",
         val displayPath: String = "应用专用 Download/update-download",
-        val contentUri: Uri? = null
+        val contentUri: Uri? = null,
+        val available: Boolean = true
     ) : DownloadState {
         constructor(file: File, version: String, isRollback: Boolean, filename: String = file.name, displayPath: String = "应用专用 Download/update-download") : this(file, version, isRollback, filename, displayPath, null)
         val isContentUri: Boolean get() = contentUri != null
@@ -61,6 +62,8 @@ fun requiresDownloadConfirmation(state: DownloadState, action: DownloadAction): 
 }
 fun downloadPercent(downloaded: Long, total: Long?): Int? = total?.takeIf { it > 0L }?.let { (downloaded * 100L / it).toInt().coerceIn(0, 100) }
 fun isSameDownload(state: DownloadState, version: String, url: String, activeUrl: String?): Boolean = activeUrl == url && state is DownloadState.Downloading && state.version == version
+
+fun safeDocumentFilename(version: String): String = "随手记-v${PublicDownloadStorage.safePublicFilename(version)}.apk"
 
 class VersionDownloadManager(private val context: Context, private val scope: CoroutineScope) {
     companion object { const val CHANNEL_ID = "version_update_downloads"; private const val CHANNEL_NAME = "版本更新下载"; private const val NOTIFICATION_ID = 1700; private const val DOWNLOAD_DIR = "update-download"; private const val PREFS = "version_download_task"; private const val META = "metadata"; private const val TREE_URI = "storage_tree_uri"; private const val MAX_REDIRECTS = 5 }
@@ -88,18 +91,42 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
         val temporary = safeFile(metadata.temporaryFilename)
         val completedFile = metadata.completedFilename?.let(::safeFile)
         val completedUri = metadata.completedUri?.let(Uri::parse)
-        if (metadata.state == PersistedDownloadState.COMPLETED && ((completedFile?.isFile == true) || (completedUri != null && runCatching { storage.exists(completedUri) }.getOrDefault(false)))) {
+        if (metadata.state == PersistedDownloadState.COMPLETED) {
+            val filename = metadata.completedFilename ?: safeDocumentFilename(metadata.version)
+            val found = storage.findApk(filename)
+            val available = found != null
             val release = restoredRelease(metadata); task = Task(metadata.version, metadata.url, release, metadata.isRollback)
-            _state.value = DownloadState.Completed(completedFile, metadata.version, metadata.isRollback, metadata.completedFilename ?: "随手记-v${metadata.version}.apk", PUBLIC_APK_DISPLAY_PATH, completedUri)
+            _state.value = DownloadState.Completed(null, metadata.version, metadata.isRollback, filename, PUBLIC_APK_DISPLAY_PATH, found?.uri, available)
         } else if (temporary?.isFile == true) {
             val release = restoredRelease(metadata); task = Task(metadata.version, metadata.url, release, metadata.isRollback); val bytes = temporary.length()
             _state.value = if (metadata.state == PersistedDownloadState.PAUSED) DownloadState.Paused(bytes, metadata.totalBytes, downloadPercent(bytes, metadata.totalBytes), metadata.version) else DownloadState.Interrupted(bytes, metadata.totalBytes, downloadPercent(bytes, metadata.totalBytes), metadata.version, metadata.isRollback)
         } else { clearMetadata(); _state.value = DownloadState.Idle }
     }
 
+    fun refreshFileState() {
+        val completed = _state.value as? DownloadState.Completed ?: return
+        val filename = completed.filename
+        val found = storage.findApk(filename)
+        if (found == null) {
+            _state.value = completed.copy(file = null, contentUri = null, available = false)
+        } else if (!completed.available || completed.contentUri != found.uri) {
+            _state.value = completed.copy(file = null, contentUri = found.uri, available = true)
+        }
+    }
+
+    private fun existingApk(release: VersionRelease): PublicDownloadFile? =
+        storage.findApk(safeDocumentFilename(release.latestVersion))
+
     fun start(release: VersionRelease, isRollback: Boolean = false) {
         val url = release.apkUrl ?: run { _state.value = DownloadState.Failed("该版本没有可下载的 APK", release.latestVersion); return }
         if (!DownloadTaskMetadataCodec.isTrustedDownloadUrl(url)) { _state.value = DownloadState.Failed("下载地址不受信任", release.latestVersion); return }
+        existingApk(release)?.let { existing ->
+            job?.cancel()
+            task = Task(release.latestVersion, url, release, isRollback)
+            persist(DownloadTaskMetadata(release.latestVersion, url, isRollback, PersistedDownloadState.COMPLETED, existing.size, release.apkSizeBytes, temporaryName(release.latestVersion), existing.filename, System.currentTimeMillis(), existing.uri.toString()))
+            _state.value = DownloadState.Completed(null, release.latestVersion, isRollback, existing.filename, PUBLIC_APK_DISPLAY_PATH, existing.uri, true)
+            return
+        }
         job?.cancel(); task = Task(release.latestVersion, url, release, isRollback); pauseRequested = false; cancelRequested = false; launchDownload(task!!, false)
     }
     fun resume() { val current = task ?: return; if (_state.value !is DownloadState.Paused && _state.value !is DownloadState.Interrupted) return; pauseRequested = false; cancelRequested = false; launchDownload(current, true) }
@@ -107,7 +134,7 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
     fun cancel() { val current = task ?: return; if (_state.value !is DownloadState.Preparing && _state.value !is DownloadState.Downloading && _state.value !is DownloadState.Paused && _state.value !is DownloadState.Interrupted) return; cancelRequested = true; pauseRequested = false; if (_state.value is DownloadState.Paused || _state.value is DownloadState.Interrupted || job == null) finalizeCancel(current) }
     fun cleanupTask() { val current = task ?: return; if (_state.value !is DownloadState.Failed && _state.value !is DownloadState.Cancelled && _state.value !is DownloadState.Paused && _state.value !is DownloadState.Interrupted) return; safeFile("${current.version}.apk.part")?.delete(); clearMetadata(); task = null; _state.value = DownloadState.Idle }
     fun dismissMessage() { if (_state.value is DownloadState.Failed || _state.value is DownloadState.Cancelled) _state.value = DownloadState.Idle }
-    fun deleteCompleted() { val completed = _state.value as? DownloadState.Completed ?: return; completed.file?.delete(); completed.contentUri?.let { runCatching { storage.delete(it) } }; clearMetadata(); task = null; _state.value = DownloadState.Idle }
+    fun deleteCompleted() { val completed = _state.value as? DownloadState.Completed ?: return; val actual = storage.findApk(completed.filename); actual?.let { runCatching { storage.delete(it.uri) } }; completed.file?.takeIf(File::isFile)?.delete(); clearMetadata(); task = null; _state.value = DownloadState.Idle }
 
     private fun launchDownload(downloadTask: Task, resuming: Boolean) { job = scope.launch {
         if (!resuming) _state.value = DownloadState.Preparing
@@ -157,6 +184,16 @@ class VersionDownloadManager(private val context: Context, private val scope: Co
     private fun restoredRelease(m: DownloadTaskMetadata) = VersionRelease(m.version, "恢复的下载任务", "", null, null, apkUrl = m.url, apkSizeBytes = m.totalBytes)
     private fun persist(m: DownloadTaskMetadata) { preferences.edit().putString(META, DownloadTaskMetadataCodec.encode(m)).commit() }
     private fun clearMetadata() { preferences.edit().remove(META).commit() }
+
+    fun installCompleted(completed: DownloadState.Completed): Boolean {
+        val actual = storage.findApk(completed.filename)
+        if (actual == null) {
+            _state.value = completed.copy(file = null, contentUri = null, available = false)
+            return false
+        }
+        install(actual.uri)
+        return true
+    }
 
     fun install(file: File) { if (file.exists()) installUri(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)) }
     fun install(uri: Uri) { installUri(uri) }

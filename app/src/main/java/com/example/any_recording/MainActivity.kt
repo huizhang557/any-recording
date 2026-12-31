@@ -215,6 +215,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
     val storage = remember(context) { PublicDownloadStorage(context) }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
     var backupRestorePlan by remember { mutableStateOf<BackupImageContainerCodec.RestorePlan?>(null) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
     var pendingMarkdownZipPreview by remember { mutableStateOf<com.example.any_recording.data.MarkdownZipImportPreview?>(null) }
     val markdownZipImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -521,6 +522,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
             if (release != null) UpdateDetailsScreen(release, BuildConfig.VERSION_NAME) { navController.popBackStack() }
         }
         composable("version-updates") {
+            androidx.compose.runtime.LaunchedEffect(Unit) { versionDownloadManager.refreshFileState() }
             VersionUpdateHistoryScreen(
                 currentVersion = BuildConfig.VERSION_NAME,
                 onBack = { navController.popBackStack() },
@@ -535,7 +537,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onDismissMessage = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.dismissMessage() },
                 onDelete = { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.deleteCompleted() },
                 onDownload = { release, isRollback -> (context.applicationContext as AnyRecordingApplication).versionDownloadManager.start(release, isRollback) },
-                onInstall = { completed -> completed.contentUri?.let { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.install(it) } ?: completed.file?.let { (context.applicationContext as AnyRecordingApplication).versionDownloadManager.install(it) } }
+                onInstall = { completed -> (context.applicationContext as AnyRecordingApplication).versionDownloadManager.installCompleted(completed) }
             )
         }
         composable("about") {
@@ -552,6 +554,7 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
         composable("backup") {
             BackupScreen(
                 preview = backupPreview,
+                backupStatus = backupStatus,
                 onCreateEncryptedBackup = { password, includeImages ->
                     pendingBackupPassword = password; pendingBackupIncludesImages = includeImages
                     val name = if (includeImages) "any-recording-backup-with-images.anyrec" else "any-recording-backup.anyrec"
@@ -560,11 +563,12 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         try {
                             storage.openOutputStream(uri).use { output -> viewModel.exportBackup(output, password.toCharArray(), includeImages) }
                             storage.finish(uri)
+                            backupStatus = "备份成功：$name · Download/anyrecording/backup"
                         } catch (exception: Exception) {
                             storage.delete(uri)
                             throw exception
                         }
-                    }.onFailure { viewModel.reportError("公共备份目录不可用，请使用备用导出") }
+                    }.onFailure { exception -> backupStatus = "备份失败：${exception.message ?: "未知错误"}" }
                     pendingBackupPassword = null; pendingBackupIncludesImages = false
                 },
                 onCreatePlainBackup = {
@@ -573,11 +577,12 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                         try {
                             storage.openOutputStream(uri).use(viewModel::exportPlainBackup)
                             storage.finish(uri)
+                            backupStatus = "备份成功：any-recording-backup.json · Download/anyrecording/backup"
                         } catch (exception: Exception) {
                             storage.delete(uri)
                             throw exception
                         }
-                    }.onFailure { viewModel.reportError("公共备份目录不可用，请使用备用导出") }
+                    }.onFailure { exception -> backupStatus = "备份失败：${exception.message ?: "未知错误"}" }
                 },
                 backupLocation = PUBLIC_BACKUP_DISPLAY_PATH,
                 onChooseBackupLocation = { openPublicDirectory(context, storage, PUBLIC_BACKUP_RELATIVE_PATH) { viewModel.reportError("备份已保存到 Download/anyrecording/backup") } },

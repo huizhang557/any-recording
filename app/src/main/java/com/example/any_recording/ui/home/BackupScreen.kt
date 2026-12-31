@@ -44,6 +44,7 @@ fun BackupScreen(
     onImport: (BackupImportMode) -> Unit,
     onBack: () -> Unit,
     backupLocation: String = "未设置",
+    backupStatus: String? = null,
     onChooseBackupLocation: () -> Unit = {}
 ) {
     var exportMode by rememberSaveable { mutableStateOf(BackupExportMode.ENCRYPTED) }
@@ -65,6 +66,7 @@ fun BackupScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("备份保存位置：$backupLocation")
+            backupStatus?.let { Text(it, color = if (it.startsWith("备份失败")) androidx.compose.material3.MaterialTheme.colorScheme.error else androidx.compose.material3.MaterialTheme.colorScheme.primary) }
             OutlinedButton(onClick = onChooseBackupLocation, modifier = Modifier.fillMaxWidth()) { Text("打开备份目录") }
             Text(if (includeImages) "将包含应用私有目录中的图片。恢复时只恢复备份容器内明确携带的图片，不会自动恢复外部 content/file URI。" else "不包含图片文件，仅保留图片 URI 元数据；外部图片不会自动恢复。")
             Text("导出备份")
@@ -88,9 +90,9 @@ fun BackupScreen(
                 Button(
                     enabled = exportPassword.length >= 8 && exportPassword == exportConfirm,
                     onClick = { onCreateEncryptedBackup(exportPassword, includeImages) }
-                ) { Text("选择位置并导出") }
+                ) { Text("加密备份并保存") }
             } else {
-                Button(onClick = onCreatePlainBackup) { Text("选择位置并导出 JSON") }
+                Button(onClick = onCreatePlainBackup) { Text("明文备份并保存") }
             }
             Text("恢复备份")
             PasswordField("加密备份密码（JSON 备份无需填写）", importPassword) { importPassword = it }

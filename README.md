@@ -8,7 +8,8 @@
 - 应用启动不再强制打开 DocumentsUI；SAF 仅作为用户主动选择的导入/备用路径，旧 SAF 下载记录仍可兼容恢复。
 - APK 下载开始前会检查公共目录是否可创建文件；下载过程仍支持暂停、继续、取消、断点和持久化恢复。
 - Android 9 及以下使用应用专属 external Downloads fallback，并明确显示为应用专用路径，不伪装成公共目录。
-- 所有备份仍保持本机处理；加密备份、图片备份和明文导出均使用公共 backup 路径。
+- 备份导出完成后会显示文件名与 `Download/anyrecording/backup` 路径；失败会显示实际异常原因，失败的 MediaStore pending 文件会被删除。
+- 版本 APK 完成状态会按文件名和 `Download/anyrecording/apk` 的真实 MediaStore 文件刷新；外部删除后显示文件缺失并允许重新下载，安装按钮会安全禁用，删除/重试会再次查询真实文件。
 - 下载卡按 Downloading、Paused/Interrupted、Preparing、Completed、Failed 的固定操作顺序显示，并保留暂停/继续免确认、取消/重试/删除/安装确认策略；网络重试使用 Refresh 图标按钮。
 - 更新说明保持约 260dp 的内部滚动区域和滚动条；版本选择菜单最多显示 5 条单行版本项，小圆角控件与 Material 主题一致。
 - 新增/更新纯 JVM 覆盖目录不可用显示、固定逻辑路径、下载操作顺序和文件名路径安全；不伪造 Android SAF 的真实环境测试。
