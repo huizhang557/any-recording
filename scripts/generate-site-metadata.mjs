@@ -8,13 +8,13 @@ const args = process.argv.slice(2);
 const fallbackIndex = args.indexOf('--fallback');
 
 const FALLBACK_METADATA = {
-  version: 'v1.6.0',
-  tagName: 'v1.6.0',
-  name: 'v1.6.0',
-  title: 'v1.6.0',
-  date: '2026年12月30日',
-  publishedAt: '2026-12-30T00:00:00Z',
-  apkSize: '38.9 MB',
+  version: 'v1.7.0',
+  tagName: 'v1.7.0',
+  name: 'v1.7.0',
+  title: 'v1.7.0',
+  date: '2027年1月1日',
+  publishedAt: '2027-01-01T00:00:00Z',
+  apkSize: '未知',
   downloadUrl: 'https://github.com/huizhang557/any-recording/releases/latest',
   releaseUrl: 'https://github.com/huizhang557/any-recording/releases/latest',
   body: '',
