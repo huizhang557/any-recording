@@ -135,7 +135,11 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val recordId = ReminderScheduler.recordId(intent)
         if (recordId == 0L) return
-        val pendingResult = goAsync()
+        val pendingResult = runCatching { goAsync() }.getOrNull()
+        if (pendingResult == null) {
+            Log.w("ReminderReceiver", "Unable to acquire async broadcast result; skipping reminder $recordId")
+            return
+        }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try {
                 val appContext = context.applicationContext
@@ -150,7 +154,8 @@ class ReminderReceiver : BroadcastReceiver() {
             } catch (exception: Exception) {
                 Log.e("ReminderReceiver", "Failed to deliver reminder $recordId", exception)
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult.finish() }
+                    .onFailure { exception -> Log.e("ReminderReceiver", "Failed to finish reminder broadcast $recordId", exception) }
             }
         }
     }
