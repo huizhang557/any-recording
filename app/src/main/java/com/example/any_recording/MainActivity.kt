@@ -269,6 +269,11 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 .onFailure { viewModel.reportError("无法授权 APK 保存目录，请重新选择") }
         }
     }
+    LaunchedEffect(storagePreferences.rootTreeUri()) {
+        if (storagePreferences.rootTreeUri() == null) {
+            treePicker.launch(null)
+        }
+    }
     var backupPreview by remember { mutableStateOf<BackupSnapshot?>(null) }
     var backupRestorePlan by remember { mutableStateOf<BackupImageContainerCodec.RestorePlan?>(null) }
     var pendingMarkdownZipPreview by remember { mutableStateOf<com.example.any_recording.data.MarkdownZipImportPreview?>(null) }

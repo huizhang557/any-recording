@@ -33,14 +33,14 @@ class StoragePreferences(context: Context) {
     private fun put(key: String, uri: Uri?) { preferences.edit().apply { if (uri == null) remove(key) else putString(key, uri.toString()) }.apply() }
 }
 
-/** Normalizes a Download selection or a legacy child URI to the Download tree URI. */
+/** Normalizes Download, anyrecording, backup, or apk selection to the original Download tree URI. */
 fun downloadRootTreeUri(treeUri: Uri): Uri? = runCatching {
     val documentId = DocumentsContract.getTreeDocumentId(treeUri)
-    val marker = "/anyrecording"
-    val path = documentId.substringBefore(marker).removeSuffix("/")
-    val rootId = if (path.substringAfterLast('/').equals("backup", true) || path.substringAfterLast('/').equals("apk", true)) {
-        path.substringBeforeLast('/').substringBeforeLast('/').ifBlank { path }
-    } else path
+    val rootId = documentId
+        .substringBefore("/anyrecording")
+        .substringBefore("/backup")
+        .substringBefore("/apk")
+        .trimEnd('/')
     require(rootId.isNotBlank())
     DocumentsContract.buildTreeDocumentUri(treeUri.authority ?: return null, rootId)
 }.getOrNull()
@@ -64,7 +64,10 @@ private fun ensureChildDirectoryUnder(context: Context, treeUri: Uri, parentDocu
 fun ensureDefaultPublicDirectories(context: Context, rootTreeUri: Uri): PublicStorageDirectories {
     val root = downloadRootTreeUri(rootTreeUri) ?: error("无法确定 Download 根目录，请重新授权 Download")
     val rootId = DocumentsContract.getTreeDocumentId(root)
-    require(!rootId.substringAfterLast('/').equals("backup", true) && !rootId.substringAfterLast('/').equals("apk", true)) { "请选择 Download 根目录" }
+    require(
+        rootId.substringAfterLast('/').equals("download", true) ||
+            rootId.substringAfterLast(':').equals("download", true)
+    ) { "请选择 Download 根目录" }
     val anyRecording = ensureChildDirectoryUnder(context, root, rootId, "anyrecording")
     val anyRecordingId = DocumentsContract.getDocumentId(anyRecording)
     val backup = ensureChildDirectoryUnder(context, root, anyRecordingId, "backup")
