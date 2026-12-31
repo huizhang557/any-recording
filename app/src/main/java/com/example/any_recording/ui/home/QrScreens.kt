@@ -72,7 +72,13 @@ fun QrShareDialog(encoded: String, maxImports: Int, onDismiss: () -> Unit) {
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QrScannerScreen(onBack: () -> Unit, onDetected: (String) -> Unit, onInvalid: (String) -> Unit) {
+fun QrScannerScreen(
+    onBack: () -> Unit,
+    onDetected: (String) -> Unit,
+    onInvalid: (String) -> Unit,
+    title: String = "扫一扫",
+    hint: String = "仅识别随手记便签二维码"
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember { PreviewView(context) }
@@ -101,8 +107,8 @@ fun QrScannerScreen(onBack: () -> Unit, onDetected: (String) -> Unit, onInvalid:
         providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
         onDispose { runCatching { providerFuture.get().unbindAll() }; scanner.close(); executor.shutdown() }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("扫一扫") }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "关闭扫码") } }) }) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) { AndroidView({ previewView }, Modifier.fillMaxSize()); Text("仅识别随手记便签二维码", Modifier.align(Alignment.BottomCenter).padding(24.dp), color = androidx.compose.ui.graphics.Color.White) }
+    Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { AppIconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "关闭扫码") } }) }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) { AndroidView({ previewView }, Modifier.fillMaxSize()); Text(hint, Modifier.align(Alignment.BottomCenter).padding(24.dp), color = androidx.compose.ui.graphics.Color.White) }
     }
 }
 

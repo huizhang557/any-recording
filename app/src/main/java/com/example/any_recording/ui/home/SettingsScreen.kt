@@ -54,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -420,35 +421,32 @@ private fun EyeComfortSlider(value: Float, enabled: Boolean, onValueChange: (Flo
 
 @Composable
 private fun QrImportLimitCard(defaultMaxImports: Int, onDefaultMaxImportsChange: (Int) -> Unit) {
-    val safeMaxImports = defaultMaxImports.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS)
+    var selectedMaxImports by rememberSaveable { mutableStateOf(defaultMaxImports.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS)) }
+    LaunchedEffect(defaultMaxImports) {
+        selectedMaxImports = defaultMaxImports.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS)
+    }
+    val update = { value: Int ->
+        val safeValue = value.coerceIn(QrImportLimitPreferences.MIN_IMPORTS, QrImportLimitPreferences.MAX_IMPORTS)
+        selectedMaxImports = safeValue
+        onDefaultMaxImportsChange(safeValue)
+    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("qr_import_limit_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("默认最大导入次数：$safeMaxImports 次", style = MaterialTheme.typography.bodyLarge)
+            Text("默认最大导入次数：$selectedMaxImports 次", style = MaterialTheme.typography.bodyLarge)
             Text("新生成的二维码会写入此次数。限制仅在每台接收设备本机防重复导入；复制二维码到其他设备后，计数无法同步，也不能作为跨设备全局次数限制。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 FilledTonalIconButton(
-                    onClick = { onDefaultMaxImportsChange((safeMaxImports - 1).coerceAtLeast(QrImportLimitPreferences.MIN_IMPORTS)) },
-                    enabled = safeMaxImports > QrImportLimitPreferences.MIN_IMPORTS,
+                    onClick = { update(selectedMaxImports - 1) },
+                    enabled = selectedMaxImports > QrImportLimitPreferences.MIN_IMPORTS,
                     modifier = Modifier.size(48.dp)
                 ) { Icon(Icons.Default.Remove, "减少二维码最大导入次数") }
-                Text(
-                    "$safeMaxImports 次",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
-                )
+                Text("$selectedMaxImports 次", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 10.dp))
                 FilledTonalIconButton(
-                    onClick = { onDefaultMaxImportsChange((safeMaxImports + 1).coerceAtMost(QrImportLimitPreferences.MAX_IMPORTS)) },
-                    enabled = safeMaxImports < QrImportLimitPreferences.MAX_IMPORTS,
+                    onClick = { update(selectedMaxImports + 1) },
+                    enabled = selectedMaxImports < QrImportLimitPreferences.MAX_IMPORTS,
                     modifier = Modifier.size(48.dp)
                 ) { Icon(Icons.Default.Add, "增加二维码最大导入次数") }
             }

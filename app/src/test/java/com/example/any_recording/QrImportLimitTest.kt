@@ -1,5 +1,6 @@
 package com.example.any_recording
 
+import com.example.any_recording.data.QrImportLimitPreferences
 import com.example.any_recording.data.QrImportUsageTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +20,13 @@ class QrImportLimitTest {
         assertFalse(tracker.canImport("note", 2))
         assertFalse(tracker.consumeAfterSuccess("note", 2))
         assertEquals(2, tracker.usedImports("note"))
+    }
+
+    @Test fun settingAdjustsWithinBounds() {
+        assertEquals(1, QrImportLimitPreferences.adjustDefaultMaxImports(1, -1))
+        assertEquals(10, QrImportLimitPreferences.adjustDefaultMaxImports(10, 1))
+        assertEquals(3, QrImportLimitPreferences.adjustDefaultMaxImports(2, 1))
+        assertEquals(1, QrImportLimitPreferences.adjustDefaultMaxImports(2, -1))
     }
 
     @Test fun failedSaveDoesNotConsume_untilSuccessIsReported() {

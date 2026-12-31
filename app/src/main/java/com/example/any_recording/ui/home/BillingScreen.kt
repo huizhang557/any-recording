@@ -45,6 +45,7 @@ fun BillingScreen(
     onBilling: () -> Unit,
     onSettings: () -> Unit,
     onBrowser: () -> Unit,
+    onScanQr: () -> Unit,
     onShareQr: (BillRecord, String?) -> Unit,
     onShareBundleQr: (BillBundleQrPayload) -> Unit
 ) {
@@ -52,7 +53,7 @@ fun BillingScreen(
     val date = Instant.ofEpochMilli(anchor).atZone(ZoneId.systemDefault()); val period = BillingCalculator.period(date.year, if (annual) null else date.monthValue); val displayed = BillingCalculator.filter(bills, categories, period, type, categoryFilter, keyword); val totals = BillingCalculator.totals(displayed); val options = categories.filter { type == null || it.type == type }.sortedBy { it.sortOrder }
     val canNext = BillingCalculator.canMoveForward(BillPeriodCursor(date.year, if (annual) null else date.monthValue, annual), LocalDate.now())
     Scaffold(
-        topBar = { TopAppBar({ Text("账单") }, actions = { AppIconButton({ manage = true }) { Icon(Icons.Default.Category, "管理分类") } }) },
+        topBar = { TopAppBar({ Text("账单") }, actions = { AppIconButton(onScanQr) { Icon(Icons.Default.QrCodeScanner, "扫描账单二维码") }; AppIconButton({ manage = true }) { Icon(Icons.Default.Category, "管理分类") } }) },
         bottomBar = {
             AppNavigationBar(
                 selected = AppSection.Billing,

@@ -32,6 +32,8 @@ class QrImportLimitPreferences(context: Context) {
         const val MIN_IMPORTS = 1
         const val MAX_IMPORTS = 10
         const val DEFAULT_MAX_IMPORTS = 1
+        fun adjustDefaultMaxImports(current: Int, delta: Int): Int =
+            (current + delta).coerceIn(MIN_IMPORTS, MAX_IMPORTS)
         private const val PREFERENCES_NAME = "qr_import_limit_preferences"
         private const val KEY_DEFAULT_MAX_IMPORTS = "default_max_imports"
     }

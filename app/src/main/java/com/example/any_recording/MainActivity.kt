@@ -446,6 +446,10 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                 onBilling = { navController.navigateToTopLevel("billing") },
                 onSettings = { navController.navigateToTopLevel("settings") },
                 onBrowser = { navController.navigateToTopLevel("browser") },
+                onScanQr = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) navController.navigate("bill-scanner")
+                    else cameraPermission.launch(Manifest.permission.CAMERA)
+                },
                 onShareQr = { bill, categoryName -> runCatching { com.example.any_recording.data.AppBillQrCodec.encode(com.example.any_recording.data.AppBillQrCodec.fromBill(bill, categoryName, qrDefaultMaxImports)) }.onSuccess { billQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成账单二维码") } },
                 onShareBundleQr = { bundle -> runCatching { val adjusted = bundle.copy(maxImports = qrDefaultMaxImports); com.example.any_recording.data.BillBundleQrCodec.encode(adjusted) to adjusted }.onSuccess { billBundleQrContent = it }.onFailure { viewModel.reportError(it.message ?: "无法生成集合账单二维码") } }
             )
@@ -629,6 +633,23 @@ fun RecordApp(viewModel: RecordViewModel = viewModel(), notificationRecordId: Lo
                                         .onSuccess { payload -> billQrImportPayload = payload; navController.navigate("bill-qr-import") }
                                         .onFailure { viewModel.reportError("不是有效的随手记二维码"); navController.popBackStack() }
                                 }
+                        }
+                },
+                onInvalid = viewModel::reportError
+            )
+        }
+        composable("bill-scanner") {
+            QrScannerScreen(
+                onBack = { navController.popBackStack() },
+                title = "扫描账单二维码",
+                hint = "仅识别单条或集合账单二维码",
+                onDetected = { raw ->
+                    runCatching { com.example.any_recording.data.BillBundleQrCodec.decode(raw) }
+                        .onSuccess { payload -> billBundleQrImportPayload = payload; navController.navigate("bill-bundle-qr-import") }
+                        .onFailure {
+                            runCatching { com.example.any_recording.data.AppBillQrCodec.decode(raw) }
+                                .onSuccess { payload -> billQrImportPayload = payload; navController.navigate("bill-qr-import") }
+                                .onFailure { viewModel.reportError("不是有效的账单二维码"); navController.popBackStack() }
                         }
                 },
                 onInvalid = viewModel::reportError
